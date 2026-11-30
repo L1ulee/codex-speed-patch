@@ -1,0 +1,184 @@
+# 更新日志 / Changelog
+
+[中文说明](README.md) · [English guide](README_EN.md)
+
+按版本倒序记录变更与历史验证结果。 / Changes and historical validation results, newest first.
+
+## 0.1.8
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v10`，保留内置 CLI 和 `Codex (Service)` 辅助程序的 OpenAI 官方签名，恢复 Computer Use 所需的身份链。
+- 将补齐后的目录保存到 `Contents/Resources/codex-speed-models.json`，通过原生 `model_catalog_json` 启动参数加载；macOS 不再改写或重签 CLI 二进制。
+- app-server host 通过原生 `browser-subprocess-path` 选择官方 Service helper，使内置浏览器连接恢复；原生连接身份校验保持启用。
+- 既有 v9 安装从 manifest 记录的同版本完整官方备份恢复 CLI 和辅助程序；备份缺失、版本不同或签名验证失败时停止迁移。
+- 外部目录纳入应用资源签名和部署校验，保留原始官方备份；部署失败时恢复原应用及 manifest，重复修补返回无改动。
+- Windows/Linux 沿用内置目录修补流程。用户配置、认证和 Hook 不被改写。
+
+#### 验证记录（2026-11-24）
+
+本版修复 macOS 补丁重签导致的 Computer Use 与内置浏览器连接失败，同时保留原生速度档位和推理强度控件。验证结果如下：
+
+- 正式应用已完成 v9→v10 迁移、整包替换与重开，部署状态为 `deployed`；内置 CLI 和 Service helper 均保留 OpenAI 官方签名。
+- 正式应用的桌面 Computer Use 成功点击计算器并读回 `2+3=5`；内置浏览器成功打开并读取测试页面。
+- 最终隔离副本的 40 个相关 JavaScript 资源通过语法检查；签名、更新签名链、启动与重复修补检查通过，用户确认 Speed／Fast／Ultrafast 和支持的 Ultra 控件显示且可切换。
+- 外部模型目录为 `gpt-6.1-sol`、`gpt-5.6-sol`、`gpt-6-astra` 保留 `priority`（Fast）和 `ultrafast`；本地模拟上游捕获这两个请求值。
+- 全量 Go 测试和 `go vet` 通过。回归覆盖目录及启动参数、官方 CLI 保留、迁移校验、异常数据拒绝、重复修补和失败回滚。
+
+macOS Intel、Windows/Linux 发布产物仅完成交叉构建与格式检查。真实上游、自动派生子代理工具、Keychain、推送和实际官方更新安装仍待端到端验证。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v10`, preserving the OpenAI signatures of the CLI and `Codex (Service)` helper to restore Computer Use authentication.
+- Writes the augmented catalog to `Contents/Resources/codex-speed-models.json` and loads it through the native `model_catalog_json` startup flag. macOS no longer modifies or re-signs the CLI binary.
+- Selects the official Service helper through native `browser-subprocess-path` when starting the app-server host, restoring in-app browser connections while keeping peer authentication enabled.
+- Restores the CLI and helper of existing v9 installations from the same-version official full backup recorded in the manifest. Missing backups, version mismatches, or signature failures stop migration.
+- Includes the external catalog in the application seal and deployment checks, retaining the official original backup. Failed deployment restores the prior app and manifest; repeated repair reports no changes.
+- Windows/Linux retain embedded catalog patching. User configuration, authentication, and Hooks are not rewritten.
+
+#### Validation (2026-11-24)
+
+This release fixes macOS Computer Use and in-app browser connection failures caused by patch re-signing, while retaining native speed tiers and reasoning controls. Validation established:
+
+- The installed app completed v9-to-v10 migration, bundle replacement, and relaunch with deployment state `deployed`. The bundled CLI and Service helper retain their OpenAI signatures.
+- Desktop Computer Use in the installed app operated Calculator and read `2+3=5`; the in-app browser opened and read a test page.
+- All 40 relevant JavaScript assets in the final isolated copy passed syntax checks. Signature, update signer-chain, startup, and idempotency checks passed. The user confirmed working Speed/Fast/Ultrafast and supported Ultra controls.
+- The external catalog retains `priority` (Fast) and `ultrafast` for `gpt-6.1-sol`, `gpt-5.6-sol`, and `gpt-6-astra`. A local mock upstream captured both request values.
+- The full Go test suite and `go vet` passed. Regressions cover the catalog and startup flags, CLI preservation, migration checks, rejected inconsistent data, idempotency, and failure rollback.
+
+macOS Intel and Windows/Linux release binaries were cross-compiled and checked for format only. Real upstream requests, autonomous subagent tools, Keychain, push notifications, and actual official update installation still require end-to-end verification.
+
+</details>
+
+## 0.1.7
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v9`，兼容保存档位函数新增的第 5 个 provider 参数，同时核对第 4 个认证回调和模型请求的 provider 绑定。
+- 覆盖 app-server host、early bootstrap 和 webview 三处保存档位读取；保留旧版一至两处读取的兼容性，拒绝额外或不符合三处布局的目标。
+- 同时识别 Rspack 方法形式和 `id:(function(...){...})` 函数包装，正确处理混合布局中的模块归属及副本。
+- 适配 Ultra 查询的双参数 provider 判断，保留原生计算，并验证覆盖值与 `model/list` 请求一致；继续遵循默认 provider 开关、用户偏好及模型能力。
+- 增加对应运行时和异常结构回归，更新中英文说明及六平台构建与下载链接。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v9` for the fifth provider parameter in saved tier readers, checking both the fourth authentication callback and the model request's provider binding.
+- Covers saved tier readers in the app-server host, early bootstrap, and webview. Existing one- and two-reader layouts remain supported; extra targets and inconsistent three-reader layouts are rejected.
+- Recognizes both Rspack methods and `id:(function(...){...})` wrappers, resolving modules and their copies in mixed layouts.
+- Supports two-argument provider detection in the Ultra query, retaining the native calculation and checking that its override matches `model/list`. Default-provider gating, preferences, and model capabilities retain their behavior.
+- Adds runtime and rejection regressions and updates both READMEs, download links, and six-platform build examples.
+
+</details>
+
+## 0.1.6
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v8`，适配 Rspack 模块作用域、分块中的模块副本、双引号字符串和匿名内联函数；同名辅助函数按所属模块识别。
+- 沿 Speed 策略实际引用的身份模块补齐 API／无登录 provider 路径，并处理各分块副本；依赖缺失、变量绑定不一致或目标不明确时终止。
+- 适配 Ultra 查询的默认参数、查询内计算的 custom provider 和导入成员形式的开关；继续遵循显式关闭、用户偏好和模型能力。
+- 识别新版结构化模型描述中的 Ultrafast 能力，并沿用内置 CLI 目录同步及完整签名验证。
+- 增加 Rspack 运行时回归，覆盖 Speed 权限、保存档位读取、身份与策略限制、Ultra 过滤、缺失依赖和重复修补。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v8` for Rspack module scopes, copies across chunks, double-quoted strings, and anonymous inline functions. Helper names are resolved within their owning modules.
+- Follows the identity module actually imported by the Speed policy to restore API/optional-auth provider access across chunk copies. Missing dependencies, mismatched bindings, and ambiguous targets stop the patch.
+- Supports default Ultra query parameters, custom-provider detection computed inside the query, and imported feature members while retaining explicit opt-outs, preferences, and model capabilities.
+- Recognizes Ultrafast capabilities in newer structured model descriptions, retaining embedded CLI catalog reconciliation and full signature checks.
+- Adds Rspack runtime regressions for Speed permissions, saved tier readers, identity and policy restrictions, Ultra filtering, missing dependencies, and idempotency.
+
+</details>
+
+## 0.1.5
+
+### 中文
+
+- CLI 升版为 `0.1.5`，沿用 `speed-mode-api-v6` 补丁规则。
+- 补充 `26.1027.51404` 的正式部署与独立浏览器资料对照结果，记录当时尚未解决的 Speed 显示问题。
+- 更新中英文说明、下载链接和六平台构建示例。
+
+<details>
+<summary>English</summary>
+
+- Bumps the CLI to `0.1.5`, retaining patch rule `speed-mode-api-v6`.
+- Adds production deployment and independent-browser-data comparisons for `26.1027.51404`, recording the Speed visibility issue that was unresolved at that time.
+- Updates both READMEs, download links, and six-platform build examples.
+
+</details>
+
+## 0.1.4
+
+### 中文
+
+- 修复 `requires_openai_auth = false` 且没有 OpenAI 登录身份时 Speed 控件被隐藏和请求档位丢失的问题。仅将明确返回 `account: null`、`requiresOpenaiAuth: false` 的 provider 纳入 Speed 处理；保留全局登录状态、未知身份和明确关闭 Fast／Ultrafast 的策略。
+- 修复 API 登录和无登录 custom provider 下 reasoning Ultra 被原生模型查询过滤的问题。无登录路径要求查询明确标记 `isCustomModelProvider: true` 且登录身份为空；ChatGPT 登录继续沿用原有开关。
+- 保留 Ultra 显式关闭、用户偏好和模型声明的能力；不为未声明支持的模型添加推理档位。
+- 将 v4／v5 的 API-only 判断识别为需要升级，校验目标变量绑定并拒绝不明确的查询结构，重复修补保持幂等。
+- 修复部分补丁升级时原始 CLI 哈希被覆盖的问题，保留原始 CLI 备份的校验依据。
+
+在设置的 `Model features → Available reasoning efforts` 中按需启用 Max／Ultra；Max 不会被强制勾选，各模型显示的档位仍以自身能力为准。`Light` 是 `low` 的原生显示文案。
+
+0.1.4 在 `26.1021.31345` 的隔离验证覆盖 `low`、`medium`、`high`、`xhigh`、`max`、`ultra` 六档、显式关闭和偏好过滤、模型能力限制、其他登录方式的原生开关、Speed 控件与请求权限、保存档位读取、旧补丁升级和重复修补。应用稳定运行 12 秒，主进程正常退出，并通过 `codesign --verify --deep --strict`、嵌套 CLI 与 Sparkle 更新签名链检查。
+
+<details>
+<summary>English</summary>
+
+- Restores Speed controls and request-tier access when `requires_openai_auth = false` and no OpenAI account is signed in. Only an explicit `account: null` with `requiresOpenaiAuth: false` enables this Speed path; global login state, unknown identities, and explicit Fast/Ultrafast policy denials retain their behavior.
+- Restores reasoning Ultra in the native model query for API-key authentication and custom providers without an OpenAI identity. The latter requires an explicit `isCustomModelProvider: true` and a null identity. ChatGPT authentication keeps its existing gate.
+- Retains explicit Ultra opt-outs, preferences, and model capabilities. Models without declared support do not gain additional reasoning levels.
+- Detects the API-only v4/v5 gate as requiring an upgrade, validates parameter bindings, rejects ambiguous query layouts, and remains idempotent.
+- Preserves the original CLI hash during partial-patch upgrades so the original backup keeps its verification metadata.
+
+Enable Max/Ultra as needed in `Model features → Available reasoning efforts`. Max is not forced on; each model retains its declared capabilities. `Light` is the native display label for `low`.
+
+Validation of 0.1.4 on an isolated `26.1021.31345` copy covered all six levels (`low`, `medium`, `high`, `xhigh`, `max`, `ultra`), explicit opt-outs and preference filtering, model capabilities, native gates for other authentication methods, Speed controls and request permissions, saved-tier readers, upgrades, and idempotency. The app remained stable for 12 seconds, its main process exited normally, and `codesign --verify --deep --strict`, nested CLI, and Sparkle signer-chain checks passed.
+
+</details>
+
+## 0.1.3
+
+### 中文
+
+- 补丁规则升级为 `speed-mode-api-v3`，同时修复原生档位选项与选中值解析，兼容菜单和解析器分布在独立模块中的 `26.1013.40934` 布局。
+- 优先读取原生模型变体和 provider 档位声明；对用户确认支持 Ultrafast 的 `gpt-6.1-sol`、`gpt-5.6-sol`、`gpt-6-astra`，在应用内存在对应模型描述时补齐能力。其他模型保留自己的档位，不按模型家族猜测 Ultrafast。
+- 同步补齐内置 CLI 模型目录，避免只显示控件却在请求中丢弃 `ultrafast`。目录等长替换，保留可执行文件偏移、未知元数据与目录外字节。
+- 修复升级旧补丁时未计入目录保留空白容量而报“空间不足”的问题，重复修补保持幂等。
+- 兼容嵌套的 `codex-cli/CodexCLI.app`，仅在 CLI 实际修改后重签其应用包；状态与部署流程核对 CLI 哈希，回滚保留原始 ASAR 和 CLI 备份。
+
+此版曾验证三个模型的原生 Speed 子菜单、Ultrafast 选中值和命令交互；本地模拟上游捕获首轮、推理续跑和桌面派生线程的 `ultrafast`／`priority` 档位，并完成正式应用整包替换与启动检查。
+
+<details>
+<summary>English</summary>
+
+- Rule `speed-mode-api-v3` repairs both native tier options and selected-tier resolution, including the separate menu/resolver modules in `26.1013.40934`.
+- Uses native model variants and provider tier declarations first. The operator-confirmed `gpt-6.1-sol`, `gpt-5.6-sol`, and `gpt-6-astra` gain Ultrafast when their structured descriptions exist in the app. Other models keep their declared tiers; model-family names do not imply Ultrafast support.
+- Updates the embedded CLI model catalog as well as the UI, preventing the CLI from dropping `ultrafast` from requests. Equal-length replacement preserves executable offsets, unknown metadata, and bytes outside the catalog.
+- Reuses whitespace reserved by earlier patches when extending the catalog, fixing false insufficient-space errors and preserving idempotency.
+- Detects the nested `codex-cli/CodexCLI.app` and re-signs it only when the CLI changes. Status and deployment checks validate CLI hashes; rollback retains original ASAR and CLI backups.
+
+This release previously passed native Speed submenu, selected-Ultrafast, and command checks for all three models. A local mock upstream captured `ultrafast`/`priority` on first turns, reasoning continuations, and desktop-derived threads; production bundle replacement and startup checks also completed.
+
+</details>
+
+## 0.1.2
+
+### 中文
+
+- 规则 `speed-mode-api-v2` 修复保存档位、队列及续跑/派生线程读取路径；Fast 保留模型目录的真实 ID（例如 `priority`）。
+- 兼容独立 Fast/Ultrafast 权限，保留明确关闭档位的策略检查。
+- 修复 Sparkle 更新辅助程序与宿主签名身份不一致的链路，保留更新公钥及包验证。实际官方更新安装仍需端到端验证。
+- `repair --allow-macos-production` 支持完整备份、一次性整包替换、启动验证及失败回滚；Hook 不触发整包部署。旧版本备份不会覆盖已更新的应用。
+
+<details>
+<summary>English</summary>
+
+- Rule `speed-mode-api-v2` covers saved tier readers, queued execution, and continuation/derived-thread paths. Fast retains the model catalog's actual tier ID, such as `priority`.
+- Supports independent Fast/Ultrafast permissions and preserves explicit policy denials.
+- Repairs signer identity mismatches between Sparkle helpers and the host while retaining update public keys and package validation. Actual official update installation still requires end-to-end verification.
+- `repair --allow-macos-production` provides a full backup, one-shot bundle replacement, startup checks, and rollback on failure. Hooks do not trigger bundle deployment, and stale backups cannot overwrite an updated app.
+
+</details>
