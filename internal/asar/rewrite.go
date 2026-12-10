@@ -27,7 +27,7 @@ func headerNode(header map[string]any, path string) (map[string]any, error) {
 	return node, nil
 }
 
-func rewritePatchedArchive(archive *Archive, probe *ProbeResult, destination string) (_ *PatchResult, err error) {
+func rewritePatchedArchive(archive *Archive, probe *ProbeResult, destination string, bundlePart ...bool) (_ *PatchResult, err error) {
 	groups := map[string][]Candidate{}
 	for _, edit := range probe.Candidates {
 		groups[edit.Entry.Path] = append(groups[edit.Entry.Path], edit)
@@ -159,12 +159,14 @@ func rewritePatchedArchive(archive *Archive, probe *ProbeResult, destination str
 	if e != nil {
 		return nil, e
 	}
-	v, e := verified.Probe()
-	if e != nil {
-		return nil, e
-	}
-	if v.Status != StatusPatched {
-		return nil, fmt.Errorf("complete patch verification returned %s", v.Status)
+	if len(bundlePart) == 0 || !bundlePart[0] {
+		v, e := verified.Probe()
+		if e != nil {
+			return nil, e
+		}
+		if v.Status != StatusPatched {
+			return nil, fmt.Errorf("complete patch verification returned %s", v.Status)
+		}
 	}
 	for _, entry := range verified.Entries() {
 		if _, ok := changed[entry.Path]; ok {

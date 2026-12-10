@@ -8,6 +8,9 @@ import (
 	"sort"
 )
 
+// Explicitly confirmed by the operator. These are exact model IDs, not families.
+var confirmedUltrafastModels = []string{"gpt-6.1-sol", "gpt-5.6-sol", "gpt-6-astra"}
+
 const tierHelperName = "__codexSpeedPatchModelTiersV3"
 const tierHelperMarker = "/*codex-speed-model-tiers-v3*/"
 

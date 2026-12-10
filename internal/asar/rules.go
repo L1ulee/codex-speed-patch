@@ -39,6 +39,7 @@ type ruleReport struct {
 	effortQueries                                 int
 	policyModule, effortModule                    string
 	accountReferences                             []rspackReference
+	policyReferences                              []rspackReference
 	patched                                       int
 	edits                                         []Candidate
 }
@@ -303,6 +304,12 @@ func scanRules(entry Entry, data []byte) (ruleReport, error) {
 			return r, err
 		}
 		region := data[start:end]
+		if reference, ok, err := extractedSpeedPolicy(data, region, module); err != nil {
+			return r, fmt.Errorf("%w in %s", err, entry.Path)
+		} else if ok {
+			r.policyReferences = append(r.policyReferences, reference)
+			return r, nil
+		}
 		call := awaitCall.FindSubmatch(region)
 		if !bytes.Contains(region, []byte("service_tier")) {
 			return r, fmt.Errorf("request-tier policy call missing in %s", entry.Path)

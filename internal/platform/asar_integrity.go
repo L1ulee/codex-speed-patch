@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"codex-speed-patch/internal/asar"
 	"crypto/sha256"
 	"debug/macho"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 const integritySlotSentinel = "AGbevlPCksUGKNL8TSn7wGmJEuJsXb2A"
@@ -119,4 +121,40 @@ func updateFrameworkASARIntegrity(inst *Installation, oldEntries, newEntries map
 		return fmt.Errorf("write Framework integrity digest: %w", err)
 	}
 	return f.Sync()
+}
+
+// Update every packaged archive before recomputing the framework dictionary.
+func setBundleASARIntegrity(inst *Installation, mainHeaderHash string) error {
+	entries, err := readASARIntegrity(inst.InfoPlist)
+	if err != nil {
+		return err
+	}
+	paths := map[string]string{"Resources/app.asar": inst.AsarPath}
+	if inst.WebviewAsarPath != "" {
+		paths["Resources/webview.asar"] = inst.WebviewAsarPath
+	}
+	for key, path := range paths {
+		entry, ok := entries[key]
+		if !ok || entry.Algorithm != "SHA256" {
+			return fmt.Errorf("missing or unsupported ASAR integrity entry %s", key)
+		}
+		archive, err := asar.Open(path)
+		if err != nil {
+			return err
+		}
+		digest := sha256.Sum256(archive.HeaderJSON)
+		hash := fmt.Sprintf("%x", digest)
+		if key == "Resources/app.asar" && hash != mainHeaderHash {
+			return fmt.Errorf("main ASAR header changed before finalization")
+		}
+		command := fmt.Sprintf("Set :ElectronAsarIntegrity:%s:hash %s", key, hash)
+		output, err := exec.Command("/usr/libexec/PlistBuddy", "-c", command, inst.InfoPlist).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("update %s integrity: %s", key, strings.TrimSpace(string(output)))
+		}
+	}
+	if _, ok := entries["Resources/webview.asar"]; ok && inst.WebviewAsarPath == "" {
+		return fmt.Errorf("webview ASAR declared in metadata is missing")
+	}
+	return nil
 }

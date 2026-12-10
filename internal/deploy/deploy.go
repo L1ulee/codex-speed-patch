@@ -27,24 +27,26 @@ type Service struct {
 }
 
 type Record struct {
-	ID             string          `json:"id"`
-	Status         string          `json:"status"`
-	AppPath        string          `json:"app_path"`
-	AppVersion     string          `json:"app_version"`
-	SourceHash     string          `json:"source_asar_sha256"`
-	SourceInfoHash string          `json:"source_info_sha256"`
-	SourceCLIHash  string          `json:"source_cli_sha256,omitempty"`
-	PatchedHash    string          `json:"patched_asar_sha256"`
-	Directory      string          `json:"directory"`
-	StagePath      string          `json:"stage_path"`
-	RollbackPath   string          `json:"rollback_path"`
-	TestMode       bool            `json:"test_mode"`
-	Manifest       *state.Manifest `json:"manifest"`
-	HadManifest    bool            `json:"had_manifest"`
-	CreatedAt      time.Time       `json:"created_at"`
-	CompletedAt    time.Time       `json:"completed_at,omitempty"`
-	Error          string          `json:"error,omitempty"`
-	RolledBack     bool            `json:"rolled_back,omitempty"`
+	ID                 string          `json:"id"`
+	Status             string          `json:"status"`
+	AppPath            string          `json:"app_path"`
+	AppVersion         string          `json:"app_version"`
+	SourceWebviewHash  string          `json:"source_webview_sha256,omitempty"`
+	PatchedWebviewHash string          `json:"patched_webview_sha256,omitempty"`
+	SourceHash         string          `json:"source_asar_sha256"`
+	SourceInfoHash     string          `json:"source_info_sha256"`
+	SourceCLIHash      string          `json:"source_cli_sha256,omitempty"`
+	PatchedHash        string          `json:"patched_asar_sha256"`
+	Directory          string          `json:"directory"`
+	StagePath          string          `json:"stage_path"`
+	RollbackPath       string          `json:"rollback_path"`
+	TestMode           bool            `json:"test_mode"`
+	Manifest           *state.Manifest `json:"manifest"`
+	HadManifest        bool            `json:"had_manifest"`
+	CreatedAt          time.Time       `json:"created_at"`
+	CompletedAt        time.Time       `json:"completed_at,omitempty"`
+	Error              string          `json:"error,omitempty"`
+	RolledBack         bool            `json:"rolled_back,omitempty"`
 }
 
 type Result struct {
@@ -163,6 +165,13 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 	if err != nil {
 		return nil, err
 	}
+	sourceWebviewHash := ""
+	if inst.WebviewAsarPath != "" {
+		sourceWebviewHash, err = asar.FileSHA256(inst.WebviewAsarPath)
+		if err != nil {
+			return nil, err
+		}
+	}
 	infoHash, err := asar.FileSHA256(inst.InfoPlist)
 	if err != nil {
 		return nil, err
@@ -187,7 +196,7 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 	originalApp := ""
 	if current.Manifest != nil && current.Manifest.AppPath == inst.AppPath && current.Manifest.AppVersion == inst.Version && current.Manifest.BackupDir != "" {
 		originalApp = filepath.Join(current.Manifest.BackupDir, "ChatGPT.app")
-		if err := verifyBundle(originalApp, inst.Version, current.Manifest.OriginalAsarSHA256, false); err != nil {
+		if err := verifyBundle(originalApp, inst.Version, current.Manifest.OriginalAsarSHA256, false, current.Manifest.OriginalWebviewSHA256); err != nil {
 			return nil, fmt.Errorf("verify migration backup: %w", err)
 		}
 	}
@@ -198,14 +207,16 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 	manifest := patched.Manifest
 	backupDir := filepath.Join(state.Root(s.CodexHome), "backups", filepath.Base(manifest.BackupDir))
 	backupHash := sourceHash
+	backupWebviewHash := sourceWebviewHash
 	// A partial upgrade must retain the previously recorded original backup.
 	if current.Status == asar.StatusPartial && current.Manifest != nil && current.Manifest.AppPath == inst.AppPath && current.Manifest.AppVersion == inst.Version && current.Manifest.BackupDir != "" {
 		backupDir = current.Manifest.BackupDir
 		backupHash = current.Manifest.OriginalAsarSHA256
+		backupWebviewHash = current.Manifest.OriginalWebviewSHA256
 		if current.Manifest.OriginalCLISHA256 != "" {
 			manifest.OriginalCLISHA256 = current.Manifest.OriginalCLISHA256
 		}
-		if err := verifyBundle(filepath.Join(backupDir, "ChatGPT.app"), inst.Version, backupHash, false); err != nil {
+		if err := verifyBundle(filepath.Join(backupDir, "ChatGPT.app"), inst.Version, backupHash, false, backupWebviewHash); err != nil {
 			return nil, fmt.Errorf("verify existing original backup: %w", err)
 		}
 	} else {
@@ -223,7 +234,7 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 			if err := clone(filepath.Join(manifest.BackupDir, "ChatGPT.app"), pending); err != nil {
 				return nil, err
 			}
-			if err := verifyBundle(pending, inst.Version, sourceHash, false); err != nil {
+			if err := verifyBundle(pending, inst.Version, sourceHash, false, sourceWebviewHash); err != nil {
 				return nil, err
 			}
 			if err := os.Rename(pending, fullBackup); err != nil {
@@ -232,7 +243,7 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 		} else if err != nil {
 			return nil, err
 		}
-		if err := verifyBundle(fullBackup, inst.Version, sourceHash, false); err != nil {
+		if err := verifyBundle(fullBackup, inst.Version, sourceHash, false, sourceWebviewHash); err != nil {
 			return nil, fmt.Errorf("verify original backup: %w", err)
 		}
 	}
@@ -254,7 +265,7 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 	if err := clone(copyPath, stagePath); err != nil {
 		return nil, err
 	}
-	if err := verifyBundle(stagePath, inst.Version, manifest.PatchedAsarSHA256, true); err != nil {
+	if err := verifyBundle(stagePath, inst.Version, manifest.PatchedAsarSHA256, true, manifest.PatchedWebviewSHA256); err != nil {
 		return nil, err
 	}
 	previousBytes, err := os.ReadFile(state.ManifestPath(s.CodexHome))
@@ -271,10 +282,11 @@ func (s Service) Prepare(sessionID string) (result *Result, err error) {
 	manifest.CLIPath = inst.CLIPath
 	manifest.BackupDir = backupDir
 	manifest.OriginalAsarSHA256 = backupHash
+	manifest.OriginalWebviewSHA256 = backupWebviewHash
 	record := &Record{ID: id, Status: "prepared", AppPath: inst.AppPath, AppVersion: inst.Version,
 		SourceHash: sourceHash, SourceInfoHash: infoHash, PatchedHash: manifest.PatchedAsarSHA256,
-		SourceCLIHash: sourceCLIHash,
-		Directory:     directory, StagePath: stagePath, RollbackPath: filepath.Join(sibling, "original.app"),
+		SourceCLIHash: sourceCLIHash, SourceWebviewHash: sourceWebviewHash, PatchedWebviewHash: manifest.PatchedWebviewSHA256,
+		Directory: directory, StagePath: stagePath, RollbackPath: filepath.Join(sibling, "original.app"),
 		TestMode: s.AllowTestPath, Manifest: manifest, HadManifest: hadManifest, CreatedAt: time.Now().UTC()}
 	if err := save(s.CodexHome, record); err != nil {
 		return nil, err
@@ -322,7 +334,12 @@ func clone(source, destination string) error {
 	return nil
 }
 
-func verifyBundle(path, version, hash string, patched bool) error {
+func verifyBundle(path, version, hash string, patched bool, webviewHash ...string) error {
+	if len(webviewHash) > 0 {
+		if err := verifyWebviewHash(path, webviewHash[0]); err != nil {
+			return err
+		}
+	}
 	inst, err := platform.Detect(path)
 	if err != nil {
 		return err
@@ -344,7 +361,7 @@ func verifyBundle(path, version, hash string, patched bool) error {
 		if err := platform.VerifyUpdateSigning(inst); err != nil {
 			return err
 		}
-		archive, err := asar.Open(inst.AsarPath)
+		archive, err := asar.OpenBundle(inst.AsarPath, inst.WebviewAsarPath)
 		if err != nil {
 			return err
 		}
@@ -386,7 +403,9 @@ func (s Service) ops(record *Record) operations {
 	if s.operations != nil {
 		return *s.operations
 	}
-	return operations{verify: verifyBundle, rename: os.Rename, manifest: state.Save,
+	return operations{verify: func(path, version, hash string, patched bool) error {
+		return verifyBundle(path, version, hash, patched)
+	}, rename: os.Rename, manifest: state.Save,
 		quit: func(path string) error {
 			inst, err := platform.Detect(path)
 			if err != nil {
@@ -450,7 +469,7 @@ func validateRecord(home string, record *Record) error {
 	if record.Directory != directory || record.StagePath != filepath.Join(sibling, "ChatGPT.app") || record.RollbackPath != filepath.Join(sibling, "original.app") {
 		return errors.New("deployment paths differ from the prepared transaction")
 	}
-	if record.Manifest.AppPath != record.AppPath || record.Manifest.AppVersion != record.AppVersion || record.Manifest.PatchedAsarSHA256 != record.PatchedHash || record.Manifest.BackupDir == "" {
+	if record.Manifest.AppPath != record.AppPath || record.Manifest.AppVersion != record.AppVersion || record.Manifest.PatchedAsarSHA256 != record.PatchedHash || record.Manifest.BackupDir == "" || record.Manifest.PatchedWebviewSHA256 != record.PatchedWebviewHash || (record.SourceWebviewHash == "") != (record.PatchedWebviewHash == "") {
 		return errors.New("deployment manifest differs from the prepared transaction")
 	}
 	return nil
@@ -461,6 +480,12 @@ func (s Service) activate(record *Record) (err error) {
 		return err
 	}
 	ops := s.ops(record)
+	checkBundle := func(path, version, hash string, patched bool, webviewHash string) error {
+		if err := ops.verify(path, version, hash, patched); err != nil {
+			return err
+		}
+		return verifyWebviewHash(path, webviewHash)
+	}
 	manifestPath := state.ManifestPath(s.CodexHome)
 	previousPath := filepath.Join(record.Directory, "previous-manifest.json")
 	var previous []byte
@@ -478,10 +503,10 @@ func (s Service) activate(record *Record) (err error) {
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return errors.New("patch manifest appeared or became inaccessible after preparation")
 	}
-	if err := ops.verify(record.AppPath, record.AppVersion, record.SourceHash, false); err != nil {
+	if err := checkBundle(record.AppPath, record.AppVersion, record.SourceHash, false, record.SourceWebviewHash); err != nil {
 		return err
 	}
-	if err := ops.verify(record.StagePath, record.AppVersion, record.PatchedHash, true); err != nil {
+	if err := checkBundle(record.StagePath, record.AppVersion, record.PatchedHash, true, record.PatchedWebviewHash); err != nil {
 		return err
 	}
 	if err := verifyCLIHash(record.StagePath, record.Manifest.PatchedCLISHA256); err != nil {
@@ -493,7 +518,7 @@ func (s Service) activate(record *Record) (err error) {
 	if err := verifyCLIHash(record.AppPath, record.SourceCLIHash); err != nil {
 		return err
 	}
-	if err := ops.verify(filepath.Join(record.Manifest.BackupDir, "ChatGPT.app"), record.AppVersion, record.Manifest.OriginalAsarSHA256, false); err != nil {
+	if err := checkBundle(filepath.Join(record.Manifest.BackupDir, "ChatGPT.app"), record.AppVersion, record.Manifest.OriginalAsarSHA256, false, record.Manifest.OriginalWebviewSHA256); err != nil {
 		return fmt.Errorf("original backup is invalid: %w", err)
 	}
 	infoHash, err := asar.FileSHA256(filepath.Join(record.AppPath, "Contents", "Info.plist"))
@@ -519,7 +544,7 @@ func (s Service) activate(record *Record) (err error) {
 		}
 	}()
 	// An update may have finished while the application was shutting down.
-	if err := ops.verify(record.AppPath, record.AppVersion, record.SourceHash, false); err != nil {
+	if err := checkBundle(record.AppPath, record.AppVersion, record.SourceHash, false, record.SourceWebviewHash); err != nil {
 		return err
 	}
 	if err := verifyCLIHash(record.AppPath, record.SourceCLIHash); err != nil {
@@ -561,7 +586,7 @@ func (s Service) activate(record *Record) (err error) {
 			err = fmt.Errorf("%v; remove replacement manifest: %w", err, removeErr)
 			return
 		}
-		if verifyErr := ops.verify(record.AppPath, record.AppVersion, record.SourceHash, false); verifyErr != nil {
+		if verifyErr := checkBundle(record.AppPath, record.AppVersion, record.SourceHash, false, record.SourceWebviewHash); verifyErr != nil {
 			err = fmt.Errorf("%v; verify rolled-back application: %w", err, verifyErr)
 			return
 		}
@@ -574,7 +599,7 @@ func (s Service) activate(record *Record) (err error) {
 		return fmt.Errorf("activate replacement: %w", err)
 	}
 	activated = true
-	if err := ops.verify(record.AppPath, record.AppVersion, record.PatchedHash, true); err != nil {
+	if err := checkBundle(record.AppPath, record.AppVersion, record.PatchedHash, true, record.PatchedWebviewHash); err != nil {
 		return err
 	}
 	if err := verifyCLIHash(record.AppPath, record.Manifest.PatchedCLISHA256); err != nil {
@@ -634,6 +659,26 @@ func verifyCatalogHash(appPath, expected string) error {
 	}
 	if actual != expected {
 		return errors.New("external model catalog changed after deployment preparation")
+	}
+	return nil
+}
+
+func verifyWebviewHash(appPath, expected string) error {
+	path := filepath.Join(appPath, "Contents", "Resources", "webview.asar")
+	if expected == "" {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		return errors.New("unrecorded webview archive appeared during deployment")
+	}
+	actual, err := asar.FileSHA256(path)
+	if err != nil {
+		return err
+	}
+	if actual != expected {
+		return errors.New("webview archive changed during deployment")
 	}
 	return nil
 }

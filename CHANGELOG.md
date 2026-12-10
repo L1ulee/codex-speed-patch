@@ -4,6 +4,55 @@
 
 按版本倒序记录变更与历史验证结果。 / Changes and historical validation results, newest first.
 
+## 0.1.9
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v11`，适配新版分离的 `app.asar` 与 `webview.asar`；联合识别规则、按档案归属改写资源，并保留旧版单 ASAR 流程。
+- 沿新版 Speed 请求读取器导入的策略导出追踪身份读取器，处理分块副本，恢复 API/custom provider 的速度权限路径；组织禁用策略继续生效。
+- 适配 Ultra 查询内的 provider 缓存判断，复用原生检测器处理线程 provider 覆盖；继续遵循 include 开关、用户偏好与模型声明的推理档位。
+- 原生模型描述表移除后，保留用户已确认的 `gpt-6.1-sol`、`gpt-5.6-sol`、`gpt-6-astra` 的 Ultrafast 支持；其他模型按目录声明提供档位。
+- 分别更新两个 ASAR 的 Header JSON 完整性记录，再同步 Framework 字典摘要；备份、部署前检查、退出后二次检查和失败回滚均覆盖两个档案。
+- 延续 v10 的官方 CLI／Service helper 签名保留方案及外部模型目录加载方式，保留 Computer Use 和内置浏览器所需的身份链。
+- CLI 升版为 `0.1.9`，更新中英文使用说明、下载链接与构建示例。
+
+#### 验证记录（2026-12-11）
+
+在 Apple Silicon macOS、Codex Desktop `26.1204.51411`（build `36969`）上完成验证：
+
+- 隔离副本与正式应用均成功启动；正式整包部署状态为 `deployed`，补丁状态为 `patched`，签名和更新签名链检查通过。
+- 用户确认隔离与正式窗口的 Speed／Fast／Ultrafast，以及模型支持的推理强度 Ultra 均显示且可切换。
+- 正式应用的桌面 Computer Use 操作计算器并读回 `2+3=5`；内置浏览器成功打开并读取测试页面。
+- 26 个变更 JavaScript 资源通过语法检查。真实前端代码运行时回归验证 Fast→`priority`、Ultrafast→`ultrafast`、Standard→`null`，以及组织策略、认证、Ultra 偏好和 provider 覆盖条件；同一检查在未修补代码上失败。
+- 全量本地 Go 测试与 `go vet` 通过；回归验证双档案归属与联合校验、缺失依赖拒绝、部署输入变更检测及失败回滚。
+
+macOS Intel、Windows/Linux 发布产物仅完成交叉构建与格式检查。真实上游、自动派生子代理工具、Keychain、推送和实际官方更新安装仍待端到端验证。推理 `ultra` 与速度 `ultrafast` 独立；内置 CLI 的原生 Ultra→`xhigh` 执行语义保持原样。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v11` for separate `app.asar` and `webview.asar` packages. Rules are inspected jointly and assets are rewritten in their owning archives, retaining the older single-ASAR flow.
+- Follows the policy export imported by the native Speed request reader to its identity reader across chunk copies, restoring API/custom-provider speed access while retaining organization restrictions.
+- Adapts the Ultra query's provider cache binding and reuses native detection for thread provider overrides, preserving include flags, preferences, and model reasoning capabilities.
+- Retains operator-confirmed Ultrafast support for `gpt-6.1-sol`, `gpt-5.6-sol`, and `gpt-6-astra` after removal of the native description table. Other models follow their catalog declarations.
+- Updates both ASAR Header JSON integrity records before recomputing the Framework dictionary digest. Backups, deployment checks, shutdown revalidation, and failure rollback cover both archives.
+- Retains v10's official CLI and Service helper signatures and external catalog loading, preserving the authentication chain used by Computer Use and the in-app browser.
+- Bumps the CLI to `0.1.9` and updates both guides, download links, and build examples.
+
+#### Validation (2026-12-11)
+
+Validated on Apple Silicon macOS with Codex Desktop `26.1204.51411` (build `36969`):
+
+- Isolated and installed apps launched successfully. Production replacement reports `deployed` and `patched`; signature and update signer-chain checks passed.
+- The user confirmed working Speed/Fast/Ultrafast and supported Ultra reasoning controls in both isolated and installed windows.
+- Desktop Computer Use operated Calculator and read `2+3=5`; the in-app browser opened and read a test page.
+- All 26 changed JavaScript assets passed syntax checks. Runtime checks against actual frontend code verified Fast→`priority`, Ultrafast→`ultrafast`, Standard→`null`, organization and authentication restrictions, Ultra preferences, and provider overrides; the same check failed on unpatched code.
+- The full local Go test suite and `go vet` passed. Regressions covered archive ownership and joint verification, missing dependencies, changed deployment inputs, and failure rollback.
+
+macOS Intel and Windows/Linux release binaries were cross-compiled and checked for format only. Real upstream requests, autonomous subagent tools, Keychain, push notifications, and actual official update installation still require end-to-end verification. Reasoning `ultra` and speed `ultrafast` are separate; the bundled CLI's native Ultra-to-`xhigh` behavior is retained.
+
+</details>
+
 ## 0.1.8
 
 ### 中文

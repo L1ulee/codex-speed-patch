@@ -209,3 +209,104 @@ func scanRspackAccountReaders(entry Entry, data []byte, references map[rspackRef
 	}
 	return report, nil
 }
+
+// Resolve only a module imported by the native Speed request reader.
+func rspackImport(data []byte, module rspackScope, alias, export string) (rspackReference, error) {
+	binding := regexp.MustCompile(`(?:^|[,;]|var )` + regexp.QuoteMeta(alias) + `=` + regexp.QuoteMeta(module.require) + `\("([^"]+)"\)`)
+	matches := binding.FindAllSubmatch(data[module.start:module.end], -1)
+	if module.id == "" || len(matches) != 1 {
+		return rspackReference{}, fmt.Errorf("Speed module binding is not unique")
+	}
+	return rspackReference{string(matches[0][1]), export}, nil
+}
+
+var extractedPolicyHeader = regexp.MustCompile(`^async function(?: ` + identifier + `)?\((` + identifier + `),(` + identifier + `),[^{}()]*\)\{try\{let (` + identifier + `)=await \(0,(` + identifier + `)\.(` + identifier + `)\)\((` + identifier + `),(` + identifier + `)\);`)
+
+func extractedSpeedPolicy(data, reader []byte, module rspackScope) (rspackReference, bool, error) {
+	m := extractedPolicyHeader.FindSubmatch(reader)
+	if m == nil {
+		return rspackReference{}, false, nil
+	}
+	if !bytes.Equal(m[1], m[6]) || !bytes.Equal(m[2], m[7]) || !bytes.Contains(reader, []byte("service_tier")) {
+		return rspackReference{}, false, fmt.Errorf("extracted Speed policy arguments differ")
+	}
+	ref, err := rspackImport(data, module, string(m[4]), string(m[5]))
+	return ref, true, err
+}
+
+func scanRspackPolicies(entry Entry, data []byte, references map[rspackReference]bool) (ruleReport, error) {
+	var report ruleReport
+	seen := make(map[rspackReference]bool)
+	for _, module := range rspackScopes(data) {
+		for reference := range references {
+			if module.id != reference.module {
+				continue
+			}
+			if seen[reference] {
+				return report, fmt.Errorf("duplicate Speed policy module in %s", entry.Path)
+			}
+			seen[reference] = true
+			region := data[module.start:module.end]
+			export := regexp.MustCompile(`(?:\{|,)` + regexp.QuoteMeta(reference.export) + `:async function\((` + identifier + `),(` + identifier + `)\)\{`)
+			matches := export.FindAllSubmatchIndex(region, -1)
+			if len(matches) != 1 {
+				return report, fmt.Errorf("unsupported extracted Speed policy export in %s", entry.Path)
+			}
+			m := matches[0]
+			end, ok := javascriptBlockEnd(region, m[1]-1, len(region), 0)
+			if !ok {
+				return report, fmt.Errorf("extracted Speed policy body missing in %s", entry.Path)
+			}
+			policy := region[m[1] : end-1]
+			calls := importedAuthCall.FindAllSubmatch(policy, -1)
+			guards := authDeniedJSON.FindAllSubmatchIndex(policy, -1)
+			patched := authDeniedJSONPatched.FindAllSubmatchIndex(policy, -1)
+			if len(guards)+len(patched) != 1 || !bytes.Contains(policy, []byte(".query.setData(")) || !bytes.Contains(policy, []byte(`{priority:"critical"}`)) {
+				return report, fmt.Errorf("extracted Speed policy contract differs in %s", entry.Path)
+			}
+			var guard []int
+			if len(guards) == 1 {
+				guard = guards[0]
+			} else {
+				guard = patched[0]
+			}
+			auth := policy[guard[2]:guard[3]]
+			var identityCalls [][][]byte
+			for _, call := range calls {
+				if bytes.Equal(auth, call[1]) {
+					identityCalls = append(identityCalls, call)
+				}
+			}
+			if len(identityCalls) != 1 {
+				return report, fmt.Errorf("extracted Speed identity call is ambiguous in %s", entry.Path)
+			}
+			call := identityCalls[0]
+			if !bytes.Equal(auth, call[1]) || len(guards) == 1 && (!bytes.Equal(auth, policy[guard[4]:guard[5]]) || !bytes.Equal(auth, policy[guard[6]:guard[7]])) {
+				return report, fmt.Errorf("extracted Speed policy identity differs in %s", entry.Path)
+			}
+			// Verify both imported calls use the exported host and scope arguments.
+			scopeArg, hostArg := string(region[m[2]:m[3]]), string(region[m[4]:m[5]])
+			prefix := `let ` + string(call[1]) + `=await (0,` + string(call[2]) + `.` + string(call[3]) + `)(` + scopeArg + `,` + hostArg + `);`
+			if !bytes.HasPrefix(policy, []byte(prefix)) {
+				return report, fmt.Errorf("Speed policy identity arguments differ in %s", entry.Path)
+			}
+			requirement := regexp.MustCompile(`let (` + identifier + `)=await \(0,(` + identifier + `)\.(` + identifier + `)\)\(` + regexp.QuoteMeta(scopeArg) + `,` + regexp.QuoteMeta(hostArg) + `,\{priority:"critical"\}\);return ` + regexp.QuoteMeta(scopeArg) + `\.query\.setData\(`)
+			if len(requirement.FindAllIndex(policy, -1)) != 1 {
+				return report, fmt.Errorf("Speed policy requirements call differs in %s", entry.Path)
+			}
+			identity, err := rspackImport(data, module, string(call[2]), string(call[3]))
+			if err != nil {
+				return report, err
+			}
+			report.accountReferences = append(report.accountReferences, identity)
+			references[reference] = true
+			if len(patched) == 1 {
+				report.patched++
+			} else {
+				replacement := `!/^(chatgpt|personalAccessToken|apikey|amazonBedrock)$/.test(` + string(auth) + `)`
+				report.add(entry, data, module.start+m[1]+guard[0], module.start+m[1]+guard[1], replacement)
+			}
+		}
+	}
+	return report, nil
+}

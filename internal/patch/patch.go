@@ -19,7 +19,7 @@ import (
 	"codex-speed-patch/internal/state"
 )
 
-const RuleVersion = "speed-mode-api-v10"
+const RuleVersion = "speed-mode-api-v11"
 const CreatedDate = "2026-09-06"
 
 type Service struct {
@@ -41,7 +41,7 @@ func (s Service) Status() (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	archive, err := asar.Open(inst.AsarPath)
+	archive, err := asar.OpenBundle(inst.AsarPath, inst.WebviewAsarPath)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 			return nil, errors.New("isolated macOS copies require --allow-macos-test")
 		}
 	}
-	archive, err := asar.Open(inst.AsarPath)
+	archive, err := asar.OpenBundle(inst.AsarPath, inst.WebviewAsarPath)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +129,7 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 	sameInstallation := manifest.AppPath == inst.AppPath && manifest.AppVersion == inst.Version
 	originalBackup := manifest.BackupDir
 	previousOriginalHash := manifest.OriginalAsarSHA256
+	previousWebviewHash := manifest.OriginalWebviewSHA256
 	previousOriginalCLIHash := manifest.OriginalCLISHA256
 	manifest.AppPath = inst.AppPath
 	manifest.AppVersion = inst.Version
@@ -186,6 +187,10 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 		}
 		manifest.Status = string(asar.StatusPatched)
 		manifest.PatchedAsarSHA256 = hash
+		manifest.PatchedWebviewSHA256, err = optionalArchiveHash(inst.WebviewAsarPath)
+		if err != nil {
+			return nil, err
+		}
 		if inst.CLIPath != "" {
 			manifest.PatchedCLISHA256, err = asar.FileSHA256(inst.CLIPath)
 			if err != nil {
@@ -225,6 +230,10 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	originalWebviewHash, err := optionalArchiveHash(inst.WebviewAsarPath)
+	if err != nil {
+		return nil, err
+	}
 	originalCLIHash := ""
 	if inst.CLIPath != "" {
 		originalCLIHash, err = asar.FileSHA256(inst.CLIPath)
@@ -252,28 +261,42 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 			return nil, rollback(err)
 		}
 	}
-	var patchResult *asar.PatchResult
 	if len(probe.Candidates) > 0 {
-		tempPath := inst.AsarPath + ".speedpatch.tmp"
-		_ = os.Remove(tempPath)
-		patchResult, err = asar.PatchCopy(inst.AsarPath, tempPath)
+		const suffix = ".speedpatch.tmp"
+		for _, a := range archive.Archives {
+			_ = os.Remove(a.Path + suffix)
+		}
+		copies, err := archive.PatchCopies(suffix)
 		if err != nil {
 			return nil, rollback(err)
 		}
-		if err := replaceFile(tempPath, inst.AsarPath); err != nil {
-			return nil, rollback(err)
+		defer func() {
+			for path := range copies {
+				_ = os.Remove(path + suffix)
+			}
+		}()
+		for _, a := range archive.Archives {
+			if _, changed := copies[a.Path]; changed {
+				if err := replaceFile(a.Path+suffix, a.Path); err != nil {
+					return nil, rollback(err)
+				}
+			}
 		}
-	} else {
-		headerHash := sha256.Sum256(archive.HeaderJSON)
-		patchResult = &asar.PatchResult{TargetPath: probe.TargetPath, TargetPaths: probe.TargetPaths, PatchedHeaderHash: hex.EncodeToString(headerHash[:])}
 	}
+	mainArchive, err := asar.Open(inst.AsarPath)
+	if err != nil {
+		return nil, rollback(err)
+	}
+	headerHash := sha256.Sum256(mainArchive.HeaderJSON)
+	patchResult := &asar.PatchResult{TargetPath: probe.TargetPath, TargetPaths: probe.TargetPaths, PatchedHeaderHash: hex.EncodeToString(headerHash[:])}
+
 	if err := platform.ApplyModelCatalog(inst, catalogPlan); err != nil {
 		return nil, rollback(err)
 	}
 	if err := platform.Finalize(inst, patchResult.PatchedHeaderHash, catalogPlan != nil && !catalogPlan.External); err != nil {
 		return nil, rollback(err)
 	}
-	verifiedArchive, err := asar.Open(inst.AsarPath)
+	verifiedArchive, err := asar.OpenBundle(inst.AsarPath, inst.WebviewAsarPath)
 	if err != nil {
 		return nil, rollback(err)
 	}
@@ -314,6 +337,11 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 	manifest.TargetAssets = patchResult.TargetPaths
 	manifest.OriginalAsarSHA256 = originalHash
 	manifest.PatchedAsarSHA256 = finalHash
+	manifest.OriginalWebviewSHA256 = originalWebviewHash
+	manifest.PatchedWebviewSHA256, err = optionalArchiveHash(inst.WebviewAsarPath)
+	if err != nil {
+		return nil, rollback(err)
+	}
 	manifest.OriginalCLISHA256 = originalCLIHash
 	if inst.CLIPath != "" {
 		manifest.PatchedCLISHA256, err = asar.FileSHA256(inst.CLIPath)
@@ -326,6 +354,7 @@ func (s Service) Repair(sessionID string, markRestart bool) (*Result, error) {
 		// Upgrading a UI-only patch must not discard the original rollback copy.
 		manifest.BackupDir = originalBackup
 		manifest.OriginalAsarSHA256 = previousOriginalHash
+		manifest.OriginalWebviewSHA256 = previousWebviewHash
 		manifest.OriginalCLISHA256 = previousOriginalCLIHash
 	}
 	manifest.Status = string(asar.StatusPatched)
@@ -452,13 +481,29 @@ func createBackup(codexHome string, inst *platform.Installation, originalHash st
 	if version == "" {
 		version = "unknown"
 	}
-	dir := filepath.Join(state.Root(codexHome), "backups", version+"-"+originalHash[:12])
+	name := version + "-" + originalHash[:12]
+	if inst.WebviewAsarPath != "" {
+		hash, err := optionalArchiveHash(inst.WebviewAsarPath)
+		if err != nil {
+			return "", err
+		}
+		name += "-" + hash[:12]
+	}
+	dir := filepath.Join(state.Root(codexHome), "backups", name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "app.asar")); errors.Is(err, os.ErrNotExist) {
 		if err := copyFile(inst.AsarPath, filepath.Join(dir, "app.asar")); err != nil {
 			return "", err
+		}
+	}
+	if inst.WebviewAsarPath != "" {
+		target := filepath.Join(dir, "webview.asar")
+		if _, err := os.Stat(target); errors.Is(err, os.ErrNotExist) {
+			if err := copyFile(inst.WebviewAsarPath, target); err != nil {
+				return "", err
+			}
 		}
 	}
 	if inst.CLIPath != "" && !fullAppBackup {
@@ -521,6 +566,11 @@ func restoreBackup(inst *platform.Installation, backupDir string) error {
 	}
 	if err := copyFile(filepath.Join(backupDir, "app.asar"), inst.AsarPath); err != nil {
 		return err
+	}
+	if inst.WebviewAsarPath != "" {
+		if err := copyFile(filepath.Join(backupDir, "webview.asar"), inst.WebviewAsarPath); err != nil {
+			return err
+		}
 	}
 	if inst.CLIPath != "" {
 		if _, err := os.Stat(filepath.Join(backupDir, "native-cli")); err == nil {
@@ -628,4 +678,11 @@ func RandomID() string {
 		return fmt.Sprintf("%d", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(data)
+}
+
+func optionalArchiveHash(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	return asar.FileSHA256(path)
 }

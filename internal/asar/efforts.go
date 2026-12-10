@@ -9,13 +9,14 @@ import (
 
 const effortFeature = identifier + `(?:\.` + identifier + `)?`
 const effortFlag = "(?:\"1186680773\"|`1186680773`)"
+const effortProviderExpression = `(?:` + identifier + `|\(0,` + identifier + `\.cc\)\(` + identifier + `,` + identifier + `\))`
 const effortAPI = "(?:\"apikey\"|`apikey`)"
 
 var (
 	effortQueryHeader      = regexp.MustCompile(`\(\{([^{};]+)\},\{get:(` + identifier + `),queryClient:(` + identifier + `),scope:(` + identifier + `)\}\)=>\{`)
 	effortGate             = regexp.MustCompile("(" + identifier + ")=(" + identifier + ")&&(" + identifier + ")\\((" + effortFeature + ")," + effortFlag + "\\)")
 	effortGatePatched      = regexp.MustCompile("(" + identifier + ")=(" + identifier + ")&&\\((" + identifier + ")===" + effortAPI + "\\|\\|(" + identifier + ")\\((" + effortFeature + ")," + effortFlag + "\\)\\)")
-	effortGateCustom       = regexp.MustCompile("(" + identifier + ")=(" + identifier + ")&&\\((" + identifier + ")===" + effortAPI + "\\|\\|(" + identifier + ")==null&&(" + identifier + ")===!0\\|\\|(" + identifier + ")\\((" + effortFeature + ")," + effortFlag + "\\)\\)")
+	effortGateCustom       = regexp.MustCompile("(" + identifier + ")=(" + identifier + ")&&\\((" + identifier + ")===" + effortAPI + "\\|\\|(" + identifier + ")==null&&(" + effortProviderExpression + ")===!0\\|\\|(" + identifier + ")\\((" + effortFeature + ")," + effortFlag + "\\)\\)")
 	selectedCustomProvider = regexp.MustCompile(`isCustomModelProvider:(` + identifier + `)(?:,|\})`)
 )
 
@@ -36,7 +37,23 @@ func effortParameter(fields []byte, name string) string {
 func computedEffortProvider(region []byte) (string, error) {
 	matches := selectedCustomProvider.FindAllSubmatch(region, -1)
 	if len(matches) == 0 {
-		return "", nil
+		// New queries use a custom-config boolean only for the no-override
+		// cache key. Reuse that same native detector with model/list's override.
+		binding := regexp.MustCompile(`(` + identifier + `)=null==(` + identifier + `)&&\(0,(` + identifier + `)\.cc\)\((` + identifier + `)\)`)
+		bindings := binding.FindAllSubmatch(region, -1)
+		if len(bindings) == 0 {
+			return "", nil
+		}
+		if len(bindings) != 1 {
+			return "", fmt.Errorf("native effort provider cache binding is ambiguous")
+		}
+		b := bindings[0]
+		provider := regexp.MustCompile(`modelProvider:(`+identifier+`)(?:,|\})`).FindAllSubmatch(region, -1)
+		if len(provider) != 1 || !bytes.Equal(provider[0][1], b[2]) || !bytes.Contains(region, []byte(string(b[4])+"?.model_provider")) ||
+			!bytes.Contains(region, []byte(".removeQueries(")) {
+			return "", fmt.Errorf("native effort provider cache differs from the model request")
+		}
+		return "(0," + string(b[3]) + ".cc)(" + string(b[4]) + "," + string(b[2]) + ")", nil
 	}
 	if len(matches) != 1 {
 		return "", fmt.Errorf("native effort provider selector is ambiguous")

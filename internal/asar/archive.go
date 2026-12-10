@@ -50,8 +50,9 @@ type Archive struct {
 }
 
 type Entry struct {
-	Path string
-	Node *Node
+	ArchivePath string
+	Path        string
+	Node        *Node
 }
 
 type ProbeStatus string
@@ -150,7 +151,7 @@ func (a *Archive) Entries() []Entry {
 				walk(path, node.Files)
 				continue
 			}
-			entries = append(entries, Entry{Path: path, Node: node})
+			entries = append(entries, Entry{ArchivePath: a.Path, Path: path, Node: node})
 		}
 	}
 	walk("", a.Header.Files)
@@ -181,6 +182,10 @@ func (a *Archive) ReadEntry(entry Entry) ([]byte, error) {
 }
 
 func (a *Archive) Probe() (*ProbeResult, error) {
+	return probeArchives([]*Archive{a})
+}
+
+func probeArchives(archives []*Archive) (*ProbeResult, error) {
 	var report ruleReport
 	var hostReaders, bootstrapReaders, webviewReaders int
 	catalogLoader := false
@@ -196,79 +201,108 @@ func (a *Archive) Probe() (*ProbeResult, error) {
 	var accountAssets []tierAsset
 	references := make(map[rspackReference]bool)
 	policyModules := make(map[string]bool)
+	policyReferences := make(map[rspackReference]bool)
 	effortModules := make(map[string]bool)
-	for _, entry := range a.Entries() {
-		if !isJavaScript(entry) {
-			continue
+	for _, a := range archives {
+		for _, entry := range a.Entries() {
+			if !isJavaScript(entry) {
+				continue
+			}
+			data, err := a.ReadEntry(entry)
+			if err != nil {
+				return nil, err
+			}
+			models = append(models, nativeUltrafastModels(data)...)
+			if bytes.Contains(data, []byte("__webpack_modules__=")) && (bytes.Contains(data, []byte(".getAccount(")) || authDeniedJSON.Match(data) || authDeniedJSONPatched.Match(data)) {
+				accountAssets = append(accountAssets, tierAsset{entry, data})
+			}
+			if !strings.HasPrefix(entry.Path, ".vite/") && (bytes.Contains(data, []byte("?.serviceTiers")) || bytes.Contains(data, []byte(tierHelperName))) {
+				tierAssets = append(tierAssets, tierAsset{entry, data})
+			}
+			r, err := scanRules(entry, data)
+			if err != nil {
+				return nil, err
+			}
+			catalog, loaded, err := scanCatalogRules(entry, data)
+			if err != nil {
+				return nil, err
+			}
+			catalogLoader = catalogLoader || loaded
+			r.patched += catalog.patched
+			r.edits = append(r.edits, catalog.edits...)
+			worker, signed, err := scanWorkerRules(entry, data)
+			if err != nil {
+				return nil, err
+			}
+			signedWorker = signedWorker || signed
+			r.patched += worker.patched
+			r.edits = append(r.edits, worker.edits...)
+			efforts, err := scanEffortRules(entry, data)
+			if err != nil {
+				return nil, err
+			}
+			if efforts.effortModule != "" {
+				effortModules[efforts.effortModule] = true
+			} else {
+				report.effortQueries += efforts.effortQueries
+			}
+			if report.effortQueries+len(effortModules) > 1 {
+				return nil, errors.New("multiple native effort queries across ASAR assets")
+			}
+			r.patched += efforts.patched
+			r.edits = append(r.edits, efforts.edits...)
+			if r.ui+r.readers+r.policies+efforts.effortQueries+len(r.policyReferences) > 0 || len(catalog.edits)+len(worker.edits) > 0 {
+				paths = append(paths, entry.Path)
+			}
+			if r.ui > 0 {
+				uiPath = entry.Path
+			}
+			report.ui += r.ui
+			report.readers += r.readers
+			if entry.Path == ".vite/build/app-server-host.js" {
+				hostReaders += r.readers
+			} else if strings.HasPrefix(entry.Path, ".vite/build/early-bootstrap-") {
+				bootstrapReaders += r.readers
+			} else if strings.HasPrefix(entry.Path, "webview/assets/") {
+				webviewReaders += r.readers
+			}
+			if r.policyModule != "" {
+				policyModules[r.policyModule] = true
+			} else {
+				report.policies += r.policies
+			}
+			for _, reference := range r.policyReferences {
+				policyReferences[reference] = false
+			}
+			for _, reference := range r.accountReferences {
+				references[reference] = false
+			}
+			report.patched += r.patched
+			report.edits = append(report.edits, r.edits...)
 		}
-		data, err := a.ReadEntry(entry)
+	}
+	for _, asset := range accountAssets {
+		r, err := scanRspackPolicies(asset.entry, asset.data, policyReferences)
 		if err != nil {
 			return nil, err
-		}
-		models = append(models, nativeUltrafastModels(data)...)
-		if bytes.Contains(data, []byte(".getAccount(")) && bytes.Contains(data, []byte("__webpack_modules__=")) {
-			accountAssets = append(accountAssets, tierAsset{entry, data})
-		}
-		if !strings.HasPrefix(entry.Path, ".vite/") && (bytes.Contains(data, []byte("?.serviceTiers")) || bytes.Contains(data, []byte(tierHelperName))) {
-			tierAssets = append(tierAssets, tierAsset{entry, data})
-		}
-		r, err := scanRules(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		catalog, loaded, err := scanCatalogRules(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		catalogLoader = catalogLoader || loaded
-		r.patched += catalog.patched
-		r.edits = append(r.edits, catalog.edits...)
-		worker, signed, err := scanWorkerRules(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		signedWorker = signedWorker || signed
-		r.patched += worker.patched
-		r.edits = append(r.edits, worker.edits...)
-		efforts, err := scanEffortRules(entry, data)
-		if err != nil {
-			return nil, err
-		}
-		if efforts.effortModule != "" {
-			effortModules[efforts.effortModule] = true
-		} else {
-			report.effortQueries += efforts.effortQueries
-		}
-		if report.effortQueries+len(effortModules) > 1 {
-			return nil, errors.New("multiple native effort queries across ASAR assets")
-		}
-		r.patched += efforts.patched
-		r.edits = append(r.edits, efforts.edits...)
-		if r.ui+r.readers+r.policies+efforts.effortQueries > 0 || len(catalog.edits)+len(worker.edits) > 0 {
-			paths = append(paths, entry.Path)
-		}
-		if r.ui > 0 {
-			uiPath = entry.Path
-		}
-		report.ui += r.ui
-		report.readers += r.readers
-		if entry.Path == ".vite/build/app-server-host.js" {
-			hostReaders += r.readers
-		} else if strings.HasPrefix(entry.Path, ".vite/build/early-bootstrap-") {
-			bootstrapReaders += r.readers
-		} else if strings.HasPrefix(entry.Path, "webview/assets/") {
-			webviewReaders += r.readers
-		}
-		if r.policyModule != "" {
-			policyModules[r.policyModule] = true
-		} else {
-			report.policies += r.policies
 		}
 		for _, reference := range r.accountReferences {
 			references[reference] = false
 		}
 		report.patched += r.patched
 		report.edits = append(report.edits, r.edits...)
+		if len(r.edits) > 0 {
+			paths = append(paths, asset.entry.Path)
+		}
+	}
+	for reference, found := range policyReferences {
+		if !found {
+			return nil, fmt.Errorf("Speed policy module %s.%s is missing", reference.module, reference.export)
+		}
+		policyModules[reference.module] = true
+	}
+	if len(archives) > 1 {
+		models = append(models, confirmedUltrafastModels...)
 	}
 	report.policies += len(policyModules)
 	report.effortQueries += len(effortModules)
@@ -321,6 +355,10 @@ func (a *Archive) Probe() (*ProbeResult, error) {
 	readersComplete := report.readers >= 1 && report.readers <= 2 ||
 		report.readers == 3 && hostReaders == 1 && bootstrapReaders == 1 && webviewReaders == 1
 	complete := report.ui >= 1 && report.policies == 1 && readersComplete && tiersComplete
+	if len(archives) > 1 {
+		complete = complete && hostReaders == 1 && bootstrapReaders == 0 && webviewReaders == 1 && report.readers == 2 &&
+			report.effortQueries == 1 && report.tierMenus == 1 && report.tierMenusRspack
+	}
 	if !complete {
 		if report.ui >= 1 && report.patched > 0 {
 			result.Status = StatusPartial

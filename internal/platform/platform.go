@@ -11,14 +11,15 @@ import (
 )
 
 type Installation struct {
-	Platform    string `json:"platform"`
-	PackageKind string `json:"package_kind"`
-	AppPath     string `json:"app_path"`
-	AsarPath    string `json:"asar_path"`
-	InfoPlist   string `json:"info_plist,omitempty"`
-	Executable  string `json:"executable"`
-	CLIPath     string `json:"cli_path,omitempty"`
-	Version     string `json:"version"`
+	Platform        string `json:"platform"`
+	PackageKind     string `json:"package_kind"`
+	AppPath         string `json:"app_path"`
+	WebviewAsarPath string `json:"webview_asar_path,omitempty"`
+	AsarPath        string `json:"asar_path"`
+	InfoPlist       string `json:"info_plist,omitempty"`
+	Executable      string `json:"executable"`
+	CLIPath         string `json:"cli_path,omitempty"`
+	Version         string `json:"version"`
 }
 
 func Detect(explicitPath string) (*Installation, error) {
@@ -64,14 +65,15 @@ func inspect(candidate string) (*Installation, error) {
 		}
 		version, _ := plistValue(infoPlist, "CFBundleShortVersionString")
 		return &Installation{
-			Platform:    runtime.GOOS,
-			PackageKind: "macos-app",
-			AppPath:     appPath,
-			AsarPath:    asarPath,
-			InfoPlist:   infoPlist,
-			Executable:  executable,
-			CLIPath:     firstExisting(filepath.Join(resources, "codex-cli", "CodexCLI.app", "Contents", "MacOS", "codex"), filepath.Join(resources, "codex")),
-			Version:     version,
+			Platform:        runtime.GOOS,
+			PackageKind:     "macos-app",
+			AppPath:         appPath,
+			AsarPath:        asarPath,
+			WebviewAsarPath: firstExisting(filepath.Join(resources, "webview.asar")),
+			InfoPlist:       infoPlist,
+			Executable:      executable,
+			CLIPath:         firstExisting(filepath.Join(resources, "codex-cli", "CodexCLI.app", "Contents", "MacOS", "codex"), filepath.Join(resources, "codex")),
+			Version:         version,
 		}, nil
 	case "windows":
 		root := candidate
@@ -86,7 +88,7 @@ func inspect(candidate string) (*Installation, error) {
 		if executable == "" {
 			return nil, errors.New("Codex executable was not found")
 		}
-		return &Installation{Platform: runtime.GOOS, PackageKind: "windows-install", AppPath: root, AsarPath: asarPath, Executable: executable, CLIPath: filepath.Join(root, "resources", "codex.exe"), Version: fileVersionFallback(root)}, nil
+		return &Installation{Platform: runtime.GOOS, PackageKind: "windows-install", AppPath: root, AsarPath: asarPath, WebviewAsarPath: firstExisting(filepath.Join(filepath.Dir(asarPath), "webview.asar")), Executable: executable, CLIPath: filepath.Join(root, "resources", "codex.exe"), Version: fileVersionFallback(root)}, nil
 	case "linux":
 		root := candidate
 		if info, err := os.Stat(root); err == nil && !info.IsDir() {
@@ -104,7 +106,7 @@ func inspect(candidate string) (*Installation, error) {
 		if executable == "" {
 			executable = firstExisting(filepath.Join(root, "chatgpt"), filepath.Join(root, "codex"), candidate)
 		}
-		return &Installation{Platform: runtime.GOOS, PackageKind: kind, AppPath: root, AsarPath: asarPath, Executable: executable, CLIPath: firstExisting(filepath.Join(root, "resources", "codex"), filepath.Join(root, "codex")), Version: fileVersionFallback(root)}, nil
+		return &Installation{Platform: runtime.GOOS, PackageKind: kind, AppPath: root, AsarPath: asarPath, WebviewAsarPath: firstExisting(filepath.Join(filepath.Dir(asarPath), "webview.asar")), Executable: executable, CLIPath: firstExisting(filepath.Join(root, "resources", "codex"), filepath.Join(root, "codex")), Version: fileVersionFallback(root)}, nil
 	default:
 		return nil, fmt.Errorf("unsupported operating system: %s", runtime.GOOS)
 	}

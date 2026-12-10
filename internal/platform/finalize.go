@@ -17,7 +17,7 @@ func Finalize(inst *Installation, archiveHeaderSHA256 string, nativeCLIChanged .
 		if err != nil {
 			return err
 		}
-		if err := setMacASARIntegrity(inst.InfoPlist, archiveHeaderSHA256); err != nil {
+		if err := setBundleASARIntegrity(inst, archiveHeaderSHA256); err != nil {
 			return err
 		}
 		newIntegrity, err := readASARIntegrity(inst.InfoPlist)
@@ -273,6 +273,9 @@ func Preflight(inst *Installation, allowSignedTestCopy bool) error {
 	if !isWithinApp(inst.AppPath, frameworkBinary(inst.AppPath)) || !isWithinApp(inst.AppPath, helpersPath) {
 		return fmt.Errorf("Codex Framework resolves outside app bundle")
 	}
+	if inst.WebviewAsarPath != "" && !isWithinApp(inst.AppPath, inst.WebviewAsarPath) {
+		return fmt.Errorf("webview ASAR resolves outside app bundle")
+	}
 	if err := Verify(inst); err != nil {
 		return fmt.Errorf("verify original macOS app: %w", err)
 	}
@@ -333,6 +336,11 @@ func checkMacSigningOutput(output []byte, allowSignedTestCopy bool) error {
 }
 
 func Verify(inst *Installation) error {
+	if inst.WebviewAsarPath != "" {
+		if _, err := os.Stat(inst.WebviewAsarPath); err != nil {
+			return fmt.Errorf("verify webview ASAR: %w", err)
+		}
+	}
 	if _, err := os.Stat(inst.AsarPath); err != nil {
 		return fmt.Errorf("verify ASAR: %w", err)
 	}

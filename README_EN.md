@@ -1,6 +1,6 @@
 # Codex API Speed Mode Patch
 
-[中文](README.md) · [Download v0.1.8](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.8) · [Changelog](CHANGELOG.md) · [License](LICENSE.md)
+[中文](README.md) · [Download v0.1.9](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.9) · [Changelog](CHANGELOG.md) · [License](LICENSE.md)
 
 This is a version-aware Codex Desktop patcher that exposes the native Speed selector when Codex uses an API/custom model provider.
 
@@ -16,18 +16,18 @@ The patcher reuses Codex's existing model catalog, `service_tiers`, `service_tie
 
 ### 1. Download
 
-Select your platform and architecture from the [v0.1.8 Release](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.8):
+Select your platform and architecture from the [v0.1.9 Release](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.9):
 
 | Platform | Architecture | Download |
 | --- | --- | --- |
-| macOS | Apple Silicon · ARM64 | [codex-speed-patch-darwin-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-darwin-arm64) |
-| macOS | Intel · AMD64 | [codex-speed-patch-darwin-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-darwin-amd64) |
-| Windows | AMD64 | [codex-speed-patch-windows-amd64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-windows-amd64.exe) |
-| Windows | ARM64 | [codex-speed-patch-windows-arm64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-windows-arm64.exe) |
-| Linux | AMD64 | [codex-speed-patch-linux-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-linux-amd64) |
-| Linux | ARM64 | [codex-speed-patch-linux-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/codex-speed-patch-linux-arm64) |
+| macOS | Apple Silicon · ARM64 | [codex-speed-patch-darwin-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-darwin-arm64) |
+| macOS | Intel · AMD64 | [codex-speed-patch-darwin-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-darwin-amd64) |
+| Windows | AMD64 | [codex-speed-patch-windows-amd64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-windows-amd64.exe) |
+| Windows | ARM64 | [codex-speed-patch-windows-arm64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-windows-arm64.exe) |
+| Linux | AMD64 | [codex-speed-patch-linux-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-linux-amd64) |
+| Linux | ARM64 | [codex-speed-patch-linux-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/codex-speed-patch-linux-arm64) |
 
-Checksum manifest: [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/SHA256SUMS.txt). Verify downloads against the manifest from the same Release.
+Checksum manifest: [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/SHA256SUMS.txt). Verify downloads against the manifest from the same Release.
 
 ### 2. Install and Inspect the State
 
@@ -81,10 +81,10 @@ Application states in `status` output:
 
 | Item | Current value |
 | --- | --- |
-| Patcher version | `0.1.8` |
-| Patch rule | `speed-mode-api-v10` |
-| Latest validated Codex Desktop | `26.1117.41037` (build `29803`) |
-| macOS test date | `2026-11-24` |
+| Patcher version | `0.1.9` |
+| Patch rule | `speed-mode-api-v11` |
+| Latest validated Codex Desktop | `26.1204.51411` (build `36969`) |
+| macOS test date | `2026-12-11` |
 
 <details>
 <summary>Previously tested Codex Desktop versions</summary>
@@ -239,12 +239,12 @@ Codex Desktop still computes `isServiceTierAllowed` from the authentication mode
 
 The patcher performs these steps:
 
-1. Parse the `app.asar` file index.
+1. Inspect `app.asar` and the newer separate `webview.asar` as one rule set; older single-archive packages retain their existing flow.
 2. Match the UI, request-permission, and saved tier reader rules, resolving logical Rspack modules and their chunk copies; stop if required targets are missing or ambiguous.
 3. Preserve the original payload, including shared content ranges, append changed assets, and rebuild their index nodes.
 4. Recalculate every changed asset's SHA-256 and ASAR block hashes.
 5. Update Header JSON offsets, sizes, and integrity while retaining links, unpacked entries, and unknown metadata.
-6. On macOS, write the Header JSON SHA-256 to `ElectronAsarIntegrity` and update the Framework's `__asar_integrity` digest.
+6. On macOS, update each archive's Header JSON SHA-256 before recomputing the Framework digest of the complete `ElectronAsarIntegrity` dictionary.
 7. Build the catalog from verified model capabilities. macOS uses external JSON to preserve the official CLI signature; other platforms retain embedded catalog patching. Verify signatures and update signer identities across Electron, Sparkle, and the outer app.
 
 </details>
@@ -253,7 +253,9 @@ The patcher performs these steps:
 <summary>Target validation, backups, and restart protection</summary>
 
 - Request permissions resolve to one logical target; a native Ultra query, when present, is validated by its logical module. All copies of the same Rspack module across chunks are handled, along with UI and saved tier reader functions.
-- Three saved tier readers must belong to the app-server host, early bootstrap, and webview. New provider parameters must match the model request's binding.
+- Older packages require the host, bootstrap, and webview saved readers. Split packages require both host and webview saved readers, extracted request policy, Speed UI, and Ultra query together. Provider parameters must match the native model request.
+- Follow the request reader's imported policy export to its identity reader and process every chunk copy. Deployment, shutdown revalidation, and rollback check both archives.
+- When the native description table is absent, retain operator-confirmed Ultrafast support only for `gpt-6.1-sol`, `gpt-5.6-sol`, and `gpt-6-astra`; other models follow their catalog declarations.
 - Missing required targets or identity dependencies, ambiguous logical targets, and mismatched variable bindings stop the patch.
 - Only changed asset index nodes are redirected; the original payload remains intact.
 - The original file hash and every block hash are verified before modification.
@@ -290,24 +292,24 @@ Go `1.24` or newer is required.
 
 ```bash
 go vet ./...
-go build -o dist/v0.1.8/codex-speed-patch ./cmd/codex-speed-patch
+go build -o dist/v0.1.9/codex-speed-patch ./cmd/codex-speed-patch
 ```
 
 <details>
 <summary>Cross-compile for all six platforms</summary>
 
 ```bash
-GOOS=darwin GOARCH=arm64 go build -o dist/v0.1.8/codex-speed-patch-darwin-arm64 ./cmd/codex-speed-patch
-GOOS=darwin GOARCH=amd64 go build -o dist/v0.1.8/codex-speed-patch-darwin-amd64 ./cmd/codex-speed-patch
-GOOS=linux GOARCH=amd64 go build -o dist/v0.1.8/codex-speed-patch-linux-amd64 ./cmd/codex-speed-patch
-GOOS=linux GOARCH=arm64 go build -o dist/v0.1.8/codex-speed-patch-linux-arm64 ./cmd/codex-speed-patch
-GOOS=windows GOARCH=amd64 go build -o dist/v0.1.8/codex-speed-patch-windows-amd64.exe ./cmd/codex-speed-patch
-GOOS=windows GOARCH=arm64 go build -o dist/v0.1.8/codex-speed-patch-windows-arm64.exe ./cmd/codex-speed-patch
+GOOS=darwin GOARCH=arm64 go build -o dist/v0.1.9/codex-speed-patch-darwin-arm64 ./cmd/codex-speed-patch
+GOOS=darwin GOARCH=amd64 go build -o dist/v0.1.9/codex-speed-patch-darwin-amd64 ./cmd/codex-speed-patch
+GOOS=linux GOARCH=amd64 go build -o dist/v0.1.9/codex-speed-patch-linux-amd64 ./cmd/codex-speed-patch
+GOOS=linux GOARCH=arm64 go build -o dist/v0.1.9/codex-speed-patch-linux-arm64 ./cmd/codex-speed-patch
+GOOS=windows GOARCH=amd64 go build -o dist/v0.1.9/codex-speed-patch-windows-amd64.exe ./cmd/codex-speed-patch
+GOOS=windows GOARCH=arm64 go build -o dist/v0.1.9/codex-speed-patch-windows-arm64.exe ./cmd/codex-speed-patch
 ```
 
 </details>
 
-Release checksums are in [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.8/SHA256SUMS.txt) from the same Release. [CHECKSUMS.txt](CHECKSUMS.txt) records only historical `v0.1.0` binary checksums.
+Release checksums are in [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.9/SHA256SUMS.txt) from the same Release. [CHECKSUMS.txt](CHECKSUMS.txt) records only historical `v0.1.0` binary checksums.
 
 ## State Files
 
@@ -325,7 +327,7 @@ The default state directory is `~/.codex/patches/speed-mode/`:
 
 ## Known Limitations
 
-- On macOS, v10 selects a version-specific model catalog in this desktop application's startup configuration without writing user `config.toml`; it is regenerated after an app update.
+- On macOS, v10 and later rules select a version-specific model catalog in this desktop application's startup configuration without writing user `config.toml`; it is regenerated after an app update.
 - Reasoning `ultra` is independent of speed `ultrafast`. The bundled CLI sends `xhigh` for the native Ultra mode on `gpt-6.1-sol`; the patch retains that execution behavior.
 - A Codex frontend change can cause the existing semantic rule to return `unknown`.
 - Replaced bundles use ad-hoc signatures; capabilities depending on the official Developer ID still require verification.
