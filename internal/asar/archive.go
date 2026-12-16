@@ -92,6 +92,9 @@ type PatchResult struct {
 	PatchedHeaderHash  string
 }
 
+// The native host may keep its saved-tier reader in a numbered, hashed chunk.
+var appServerHostAssetPattern = regexp.MustCompile(`^\.vite/build/app-server-host(?:-[0-9]+-[0-9a-f]+)?\.js$`)
+
 var gatePattern = regexp.MustCompile(`([A-Za-z_$][A-Za-z0-9_$]*)&&!([A-Za-z_$][A-Za-z0-9_$]*)&&([A-Za-z_$][A-Za-z0-9_$]*)!=null&&([A-Za-z_$][A-Za-z0-9_$]*)\?\.requirements\?\.featureRequirements\?\.fast_mode!==!1`)
 var patchedGatePattern = regexp.MustCompile(`!([A-Za-z_$][A-Za-z0-9_$]*)&&\(!([A-Za-z_$][A-Za-z0-9_$]*)\|\|!!([A-Za-z_$][A-Za-z0-9_$]*)&&([A-Za-z_$][A-Za-z0-9_$]*)\?\.requirements\?\.featureRequirements\?\.fast_mode!==!1\)`)
 var previousPatchedGatePattern = regexp.MustCompile(`!([A-Za-z_$][A-Za-z0-9_$]*)&&\(!([A-Za-z_$][A-Za-z0-9_$]*)\|\|([A-Za-z_$][A-Za-z0-9_$]*)\?\.requirements\?\.featureRequirements\?\.fast_mode!==!1\)`)
@@ -259,7 +262,7 @@ func probeArchives(archives []*Archive) (*ProbeResult, error) {
 			}
 			report.ui += r.ui
 			report.readers += r.readers
-			if entry.Path == ".vite/build/app-server-host.js" {
+			if appServerHostAssetPattern.MatchString(entry.Path) {
 				hostReaders += r.readers
 			} else if strings.HasPrefix(entry.Path, ".vite/build/early-bootstrap-") {
 				bootstrapReaders += r.readers

@@ -185,20 +185,20 @@ func QuitAndWait(inst *platform.Installation, timeout time.Duration) error {
 	if runtime.GOOS != "darwin" {
 		return errors.New("bundle replacement requires macOS")
 	}
-	remaining := func() (bool, error) {
-		output, err := exec.Command("/bin/ps", "-axo", "pid=,comm=").Output()
+	tracker := &bundleProcessTracker{executable: inst.Executable, prefix: filepath.Clean(inst.AppPath) + "/Contents/", owned: make(map[int]string), external: make(map[int]string)}
+	remaining := func() (int, bool, error) {
+		output, err := exec.Command("/bin/ps", "-axo", "pid=,ppid=,lstart=,comm=").Output()
 		if err != nil {
-			return false, fmt.Errorf("inspect application processes: %w", err)
+			return 0, false, fmt.Errorf("inspect application processes: %w", err)
 		}
-		return hasBundleProcesses(string(output), inst.AppPath), nil
+		processes, err := parseBundleProcesses(string(output))
+		if err != nil {
+			return 0, false, err
+		}
+		return tracker.observe(processes)
 	}
-	running, err := remaining()
+	pid, running, err := remaining()
 	if err != nil || !running {
-		return err
-	}
-	// Target the selected PID: two isolated bundles may share a bundle ID.
-	pid, err := findPID(inst)
-	if err != nil {
 		return err
 	}
 	if pid == 0 {
@@ -212,7 +212,7 @@ func QuitAndWait(inst *platform.Installation, timeout time.Duration) error {
 	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		running, err = remaining()
+		_, running, err = remaining()
 		if err != nil || !running {
 			return err
 		}
@@ -221,19 +221,109 @@ func QuitAndWait(inst *platform.Installation, timeout time.Duration) error {
 	return fmt.Errorf("application or helpers still running after %s; replacement cancelled", timeout)
 }
 
-func hasBundleProcesses(output, appPath string) bool {
-	prefix := filepath.Clean(appPath) + string(os.PathSeparator) + "Contents" + string(os.PathSeparator)
+type bundleProcess struct {
+	parent           int
+	started, command string
+}
+
+func parseBundleProcesses(output string) (map[int]bundleProcess, error) {
+	processes := make(map[int]bundleProcess)
 	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		command := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), fields[0]))
-		if strings.HasPrefix(command, prefix) {
-			return true
+		fields := strings.Fields(line)
+		if len(fields) < 8 {
+			return nil, errors.New("incomplete application process snapshot")
+		}
+		pid, err := strconv.Atoi(fields[0])
+		if err != nil || pid <= 0 {
+			return nil, errors.New("invalid process ID in application snapshot")
+		}
+		parent, err := strconv.Atoi(fields[1])
+		if err != nil || parent < 0 {
+			return nil, errors.New("invalid parent process ID in application snapshot")
+		}
+		if _, duplicate := processes[pid]; duplicate {
+			return nil, errors.New("duplicate process ID in application snapshot")
+		}
+		command := strings.TrimSpace(line)
+		for _, field := range fields[:7] {
+			command = strings.TrimSpace(strings.TrimPrefix(command, field))
+		}
+		processes[pid] = bundleProcess{parent: parent, started: strings.Join(fields[2:7], " "), command: command}
+	}
+	if len(processes) == 0 {
+		return nil, errors.New("empty application process snapshot")
+	}
+	return processes, nil
+}
+
+// Keep ownership across reparenting, using the start time to distinguish PID
+// reuse. External tools can use bundled executables without belonging to the app.
+type bundleProcessTracker struct {
+	executable, prefix string
+	owned, external    map[int]string
+}
+
+func (t *bundleProcessTracker) observe(processes map[int]bundleProcess) (int, bool, error) {
+	owned := make(map[int]bool)
+	main := 0
+	for pid, p := range processes {
+		if t.owned[pid] == p.started {
+			owned[pid] = true
+		}
+		if p.command == t.executable {
+			if main != 0 {
+				return 0, false, errors.New("multiple selected application instances; replacement cancelled")
+			}
+			main = pid
+			owned[pid] = true
 		}
 	}
-	return false
+	for changed := true; changed; {
+		changed = false
+		for pid, p := range processes {
+			if !owned[pid] && owned[p.parent] {
+				owned[pid] = true
+				changed = true
+			}
+		}
+	}
+	for pid := range owned {
+		t.owned[pid] = processes[pid].started
+	}
+	unknown := false
+	for pid, p := range processes {
+		if owned[pid] || !strings.HasPrefix(p.command, t.prefix) || t.external[pid] == p.started {
+			continue
+		}
+		// Crashpad is independently launched and normally has launchd as parent.
+		// It is not an ordinary application child and receives no signal here.
+		if p.parent == 1 && filepath.Base(p.command) == "browser_crashpad_handler" {
+			continue
+		}
+		parent, seen := p.parent, make(map[int]bool)
+		external := false
+		for parent > 1 && !seen[parent] {
+			seen[parent] = true
+			ancestor, ok := processes[parent]
+			if !ok {
+				break
+			}
+			if !strings.HasPrefix(ancestor.command, t.prefix) {
+				external = true
+				break
+			}
+			parent = ancestor.parent
+		}
+		if external {
+			t.external[pid] = p.started
+		} else {
+			unknown = true
+		}
+	}
+	return main, len(owned) > 0 || unknown, nil
 }
 
 type LaunchOptions struct {

@@ -10,19 +10,45 @@ import (
 const identifier = `[A-Za-z_$][A-Za-z0-9_$]*`
 
 var (
-	savedGuard            = regexp.MustCompile(`\{try\{if\((!await (` + identifier + `)\(\)|!1)`)
-	savedDefinition       = regexp.MustCompile(`^async function(?: ` + identifier + `)?\(` + identifier + `,` + identifier + `,` + identifier + `,(` + identifier + `)(?:,(` + identifier + `))?\)`)
-	authDenied            = regexp.MustCompile(`(` + identifier + ")!==`chatgpt`&&(" + identifier + ")!==`personalAccessToken`")
-	authDeniedPatched     = regexp.MustCompile(`!/\^\(chatgpt\|personalAccessToken\|apikey\)\$/\.test\((` + identifier + `)\)`)
-	authDeniedJSON        = regexp.MustCompile(`"chatgpt"!==(` + identifier + `)&&"personalAccessToken"!==(` + identifier + `)&&"amazonBedrock"!==(` + identifier + `)`)
-	authDeniedJSONPatched = regexp.MustCompile(`!/\^\(chatgpt\|personalAccessToken\|apikey\|amazonBedrock\)\$/\.test\((` + identifier + `)\)`)
-	accessAuth            = regexp.MustCompile(`(` + identifier + ")\\?\\.authMethod===`chatgpt`\\|\\|(" + identifier + ")\\?\\.authMethod===`personalAccessToken`")
-	accessAuthPatched     = regexp.MustCompile(`/\^\(chatgpt\|personalAccessToken\|apikey\)\$/\.test\((` + identifier + `)\?\.authMethod\)`)
-	awaitCall             = regexp.MustCompile(`await (` + identifier + `)\(`)
-	rspackModule          = regexp.MustCompile(`(?:__webpack_modules__=\{|\}\)?,)(` + identifier + `)(?:\(|:\(function\()(` + identifier + `),(` + identifier + `),(` + identifier + `)\)\{`)
-	functionHeader        = regexp.MustCompile(`(?:async )?function(?: ` + identifier + `)?\(([^{}()]*)\)\{`)
-	importedAuthCall      = regexp.MustCompile(`let (` + identifier + `)=await\s*\(0,(` + identifier + `)\.(` + identifier + `)\)\(`)
+	savedGuard             = regexp.MustCompile(`\{try\{if\((!await (` + identifier + `)\(\)|!1)`)
+	savedDefinition        = regexp.MustCompile(`^async function(?: ` + identifier + `)?\(` + identifier + `,` + identifier + `,` + identifier + `,(` + identifier + `)(?:,(` + identifier + `))?\)`)
+	authDenied             = regexp.MustCompile(`(` + identifier + ")!==`chatgpt`&&(" + identifier + ")!==`personalAccessToken`")
+	authDeniedPatched      = regexp.MustCompile(`!/\^\(chatgpt\|personalAccessToken\|apikey\)\$/\.test\((` + identifier + `)\)`)
+	authDeniedJSON         = regexp.MustCompile(`"chatgpt"!==(` + identifier + `)&&"personalAccessToken"!==(` + identifier + `)&&"amazonBedrock"!==(` + identifier + `)`)
+	authDeniedJSONPatched  = regexp.MustCompile(`!/\^\(chatgpt\|personalAccessToken\|apikey\|amazonBedrock\)\$/\.test\((` + identifier + `)\)`)
+	accessAuth             = regexp.MustCompile(`(` + identifier + ")\\?\\.authMethod===`chatgpt`\\|\\|(" + identifier + ")\\?\\.authMethod===`personalAccessToken`")
+	accessAuthPatched      = regexp.MustCompile(`/\^\(chatgpt\|personalAccessToken\|apikey\)\$/\.test\((` + identifier + `)\?\.authMethod\)`)
+	awaitCall              = regexp.MustCompile(`await (` + identifier + `)\(`)
+	rspackModule           = regexp.MustCompile(`(?:__webpack_modules__=\{|\}\)?,)(` + identifier + `)(?:\(|:\(function\()(` + identifier + `),(` + identifier + `),(` + identifier + `)\)\{`)
+	functionHeader         = regexp.MustCompile(`(?:async )?function(?: ` + identifier + `)?\(([^{}()]*)\)\{`)
+	importedAuthCall       = regexp.MustCompile(`let (` + identifier + `)=await\s*\(0,(` + identifier + `)\.(` + identifier + `)\)\(`)
+	importedAuthDirectCall = regexp.MustCompile(`let (` + identifier + `)=await\s*(` + identifier + `)\.(` + identifier + `)\(`)
 )
+
+const memberCallee = `(?:\(0,` + identifier + `\.` + identifier + `\)|` + identifier + `\.` + identifier + `)`
+
+type importedMemberCall struct {
+	result, alias, export string
+	detached              bool
+}
+
+func (c importedMemberCall) callee() string {
+	value := c.alias + "." + c.export
+	if c.detached {
+		return "(0," + value + ")"
+	}
+	return value
+}
+
+func importedMemberCalls(data []byte) []importedMemberCall {
+	var calls []importedMemberCall
+	for i, pattern := range []*regexp.Regexp{importedAuthCall, importedAuthDirectCall} {
+		for _, m := range pattern.FindAllSubmatch(data, -1) {
+			calls = append(calls, importedMemberCall{string(m[1]), string(m[2]), string(m[3]), i == 0})
+		}
+	}
+	return calls
+}
 
 type rspackReference struct {
 	module, export string
@@ -379,10 +405,10 @@ func scanRules(entry Entry, data []byte) (ruleReport, error) {
 			}
 			r.add(entry, data, helperStart+m[0], helperStart+m[1], replacement)
 		}
-		allImports := importedAuthCall.FindAllSubmatchIndex(helper, -1)
-		var imports [][]int
+		allImports := importedMemberCalls(helper)
+		var imports []importedMemberCall
 		for _, imported := range allImports {
-			if bytes.Equal(helper[imported[2]:imported[3]], authVariable) {
+			if imported.result == string(authVariable) {
 				imports = append(imports, imported)
 			}
 		}
@@ -391,20 +417,16 @@ func scanRules(entry Entry, data []byte) (ruleReport, error) {
 				return r, fmt.Errorf("ambiguous imported Speed identity reader in %s (module=%s, calls=%d)", entry.Path, module.id, len(imports))
 			}
 			imported := imports[0]
-			auth := helper[imported[2]:imported[3]]
+			auth := []byte(imported.result)
 			guards := authDeniedJSON.FindAllSubmatch(helper, -1)
 			if len(guards) == 1 && (!bytes.Equal(auth, guards[0][1]) || !bytes.Equal(auth, guards[0][2]) || !bytes.Equal(auth, guards[0][3])) {
 				return r, fmt.Errorf("Speed identity result differs from its policy in %s", entry.Path)
 			}
-			alias := string(helper[imported[4]:imported[5]])
-			export := string(helper[imported[6]:imported[7]])
-			binding := regexp.MustCompile(`(?:^|[,;]|var )` + regexp.QuoteMeta(alias) + `=` +
-				regexp.QuoteMeta(module.require) + `\("([^"]+)"\)`)
-			matches := binding.FindAllSubmatch(data[module.start:module.end], -1)
-			if len(matches) != 1 {
-				return r, fmt.Errorf("Speed identity module binding is not unique in %s", entry.Path)
+			ref, err := rspackImport(data, module, imported.alias, imported.export)
+			if err != nil {
+				return r, fmt.Errorf("%w in %s", err, entry.Path)
 			}
-			r.accountReferences = append(r.accountReferences, rspackReference{string(matches[0][1]), export})
+			r.accountReferences = append(r.accountReferences, ref)
 		}
 		accountReader, err := scanSpeedAccountReader(entry, data, helper, scopeStart, scopeEnd)
 		if err != nil {

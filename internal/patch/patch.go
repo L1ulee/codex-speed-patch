@@ -19,7 +19,7 @@ import (
 	"codex-speed-patch/internal/state"
 )
 
-const RuleVersion = "speed-mode-api-v11"
+const RuleVersion = "speed-mode-api-v13"
 const CreatedDate = "2026-09-06"
 
 type Service struct {

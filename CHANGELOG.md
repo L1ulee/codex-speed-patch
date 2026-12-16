@@ -4,6 +4,57 @@
 
 按版本倒序记录变更与历史验证结果。 / Changes and historical validation results, newest first.
 
+## 0.1.10
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v13`，适配 Codex Desktop `26.1212.41730`（build `42668`），并保留此前 `26.1209.41427` 的 host 分块适配。
+- 保存速度档位的读取器可位于固定 host 入口或编号／哈希分块；仍核对唯一读取器、函数契约和 provider 参数。
+- 支持直接成员调用与旧版 `(0, module.export)(...)` 调用，沿实际导入关系核对速度策略、身份读取器及配置请求的参数绑定。
+- 适配拆出的 Speed 登录方式辅助函数，补齐 API 路径；无登录 provider 仍需明确的 `requiresAuth: false`。权限判断每次渲染重算，避免登录方式缓存保留过期权限。
+- 适配内联 Ultra 选择器，复用原生 custom-provider 结果，保留 include 开关、用户偏好、模型能力和线程 provider 覆盖条件。
+- macOS 部署按父子关系识别选定应用及其后代，使用进程启动时间区分 PID 复用，并持续追踪重挂父进程或执行新程序的助手。Orca 等独立 CLI 使用附带运行时不再阻塞正式替换；仍拒绝把无法确认归属的孤儿进程视为已退出，保持正常退出及失败回滚流程。
+- CLI 升版为 `0.1.10`，更新中英文使用说明、下载链接和六平台构建示例。
+
+#### 验证记录（2026-12-17）
+
+在 Apple Silicon macOS、Codex Desktop `26.1212.41730`（build `42668`）上完成验证：
+
+- 隔离副本与正式应用均正常启动；正式部署状态为 `deployed`、补丁状态为 `patched`，完整签名及更新签名链检查通过，官方 CLI／Service helper 身份保留。
+- 新版真实资源回归先复现三处匹配失败，修复后通过；25 个变更 JavaScript 资源通过语法检查。
+- 真实前端模块运行时验证 Fast→`priority`、Ultrafast→`ultrafast`、Standard→`null`，以及组织策略、认证限制、权限撤销／恢复缓存、Ultra 偏好、模型能力及 provider 覆盖条件。
+- 正式应用的 Computer Use 操作计算器并读回 `2+3=5`；内置浏览器成功打开并读取 IANA 页面，测试页随后关闭。
+- 正式替换后，Orca 独立 CLI 及其两个运行时进程保留原 PID 和启动时间；归属回归覆盖外部进程、应用后代、重挂父进程、exec、PID 复用、未知孤儿进程与异常进程快照。
+- 全量本地 Go 测试与 `go vet` 通过。
+
+macOS Intel、Windows/Linux 仅完成交叉构建与格式检查。真实上游、自动派生子代理工具、Keychain、推送和实际官方更新安装仍待端到端验证。推理 `ultra` 与速度 `ultrafast` 独立，内置 CLI 的原生 Ultra→`xhigh` 执行语义保持原样。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v13` for Codex Desktop `26.1212.41730` (build `42668`), retaining the host chunk adaptation for `26.1209.41427`.
+- Recognizes saved tier readers in the fixed host entry or numbered/hashed chunks while checking reader uniqueness, function contracts, and provider arguments.
+- Supports direct member calls and older `(0, module.export)(...)` calls, following imports and checking arguments across Speed policies, identity readers, and configuration requests.
+- Adapts the separate Speed auth helper for API access. Optional-auth providers still require explicit `requiresAuth: false`, recalculated on each render so auth-method memoization cannot retain revoked access.
+- Adapts the inline Ultra selector using the native custom-provider result, retaining include flags, preferences, model capabilities, and thread provider overrides.
+- Tracks the selected macOS app and its descendants by ancestry and process start time, including reparented children and exec transitions. Independent CLIs such as Orca may use bundled runtimes without blocking replacement. Unknown orphan ownership remains a refusal condition; graceful shutdown and failure rollback remain in place.
+- Bumps the CLI to `0.1.10` and updates both guides, download links, and six-platform build examples.
+
+#### Validation (2026-12-17)
+
+Validated on Apple Silicon macOS with Codex Desktop `26.1212.41730` (build `42668`):
+
+- Isolated and installed apps launched successfully. Production replacement reports `deployed` and `patched`; bundle and update signer-chain checks passed, preserving official CLI/Service helper identities.
+- Native fixtures reproduced all three matching failures before the fix and passed afterward. All 25 changed JavaScript assets passed syntax checks.
+- Runtime checks against actual frontend modules verified Fast→`priority`, Ultrafast→`ultrafast`, Standard→`null`, organization/auth restrictions, cached permission revocation/restoration, Ultra preferences, capabilities, and provider overrides.
+- Desktop Computer Use operated Calculator and read `2+3=5`; the in-app browser opened and read an IANA page, then closed the test tab.
+- The independent Orca CLI and both runtime processes retained their original PIDs and start times after replacement. Ownership regressions cover external consumers, app descendants, reparenting, exec, PID reuse, unknown orphans, and malformed snapshots.
+- The full local Go test suite and `go vet` passed.
+
+macOS Intel and Windows/Linux binaries were cross-compiled and checked for format only. Real upstream requests, autonomous subagent tools, Keychain, push notifications, and actual official update installation still require end-to-end verification. Reasoning `ultra` and speed `ultrafast` are separate; the bundled CLI's native Ultra-to-`xhigh` behavior is retained.
+
+</details>
+
 ## 0.1.9
 
 ### 中文

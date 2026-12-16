@@ -81,7 +81,7 @@ func scanSpeedAccessRegion(entry Entry, data []byte, start, end int) (ruleReport
 	} else if len(partial) == 1 {
 		match = partial[0]
 	} else {
-		return report, nil
+		return scanSpeedHelperAccess(entry, data, start, end)
 	}
 	value := string(region[match[2]:match[3]])
 	pattern := "chatgpt|personalAccessToken|apikey"
@@ -221,9 +221,13 @@ func rspackImport(data []byte, module rspackScope, alias, export string) (rspack
 }
 
 var extractedPolicyHeader = regexp.MustCompile(`^async function(?: ` + identifier + `)?\((` + identifier + `),(` + identifier + `),[^{}()]*\)\{try\{let (` + identifier + `)=await \(0,(` + identifier + `)\.(` + identifier + `)\)\((` + identifier + `),(` + identifier + `)\);`)
+var extractedDirectPolicyHeader = regexp.MustCompile(`^async function(?: ` + identifier + `)?\((` + identifier + `),(` + identifier + `),[^{}()]*\)\{try\{let (` + identifier + `)=await (` + identifier + `)\.(` + identifier + `)\((` + identifier + `),(` + identifier + `)\);`)
 
 func extractedSpeedPolicy(data, reader []byte, module rspackScope) (rspackReference, bool, error) {
 	m := extractedPolicyHeader.FindSubmatch(reader)
+	if m == nil {
+		m = extractedDirectPolicyHeader.FindSubmatch(reader)
+	}
 	if m == nil {
 		return rspackReference{}, false, nil
 	}
@@ -258,7 +262,7 @@ func scanRspackPolicies(entry Entry, data []byte, references map[rspackReference
 				return report, fmt.Errorf("extracted Speed policy body missing in %s", entry.Path)
 			}
 			policy := region[m[1] : end-1]
-			calls := importedAuthCall.FindAllSubmatch(policy, -1)
+			calls := importedMemberCalls(policy)
 			guards := authDeniedJSON.FindAllSubmatchIndex(policy, -1)
 			patched := authDeniedJSONPatched.FindAllSubmatchIndex(policy, -1)
 			if len(guards)+len(patched) != 1 || !bytes.Contains(policy, []byte(".query.setData(")) || !bytes.Contains(policy, []byte(`{priority:"critical"}`)) {
@@ -271,9 +275,9 @@ func scanRspackPolicies(entry Entry, data []byte, references map[rspackReference
 				guard = patched[0]
 			}
 			auth := policy[guard[2]:guard[3]]
-			var identityCalls [][][]byte
+			var identityCalls []importedMemberCall
 			for _, call := range calls {
-				if bytes.Equal(auth, call[1]) {
+				if string(auth) == call.result {
 					identityCalls = append(identityCalls, call)
 				}
 			}
@@ -281,20 +285,20 @@ func scanRspackPolicies(entry Entry, data []byte, references map[rspackReference
 				return report, fmt.Errorf("extracted Speed identity call is ambiguous in %s", entry.Path)
 			}
 			call := identityCalls[0]
-			if !bytes.Equal(auth, call[1]) || len(guards) == 1 && (!bytes.Equal(auth, policy[guard[4]:guard[5]]) || !bytes.Equal(auth, policy[guard[6]:guard[7]])) {
+			if string(auth) != call.result || len(guards) == 1 && (!bytes.Equal(auth, policy[guard[4]:guard[5]]) || !bytes.Equal(auth, policy[guard[6]:guard[7]])) {
 				return report, fmt.Errorf("extracted Speed policy identity differs in %s", entry.Path)
 			}
 			// Verify both imported calls use the exported host and scope arguments.
 			scopeArg, hostArg := string(region[m[2]:m[3]]), string(region[m[4]:m[5]])
-			prefix := `let ` + string(call[1]) + `=await (0,` + string(call[2]) + `.` + string(call[3]) + `)(` + scopeArg + `,` + hostArg + `);`
+			prefix := `let ` + call.result + `=await ` + call.callee() + `(` + scopeArg + `,` + hostArg + `);`
 			if !bytes.HasPrefix(policy, []byte(prefix)) {
 				return report, fmt.Errorf("Speed policy identity arguments differ in %s", entry.Path)
 			}
-			requirement := regexp.MustCompile(`let (` + identifier + `)=await \(0,(` + identifier + `)\.(` + identifier + `)\)\(` + regexp.QuoteMeta(scopeArg) + `,` + regexp.QuoteMeta(hostArg) + `,\{priority:"critical"\}\);return ` + regexp.QuoteMeta(scopeArg) + `\.query\.setData\(`)
+			requirement := regexp.MustCompile(`let ` + identifier + `=await ` + memberCallee + `\(` + regexp.QuoteMeta(scopeArg) + `,` + regexp.QuoteMeta(hostArg) + `,\{priority:"critical"\}\);return ` + regexp.QuoteMeta(scopeArg) + `\.query\.setData\(`)
 			if len(requirement.FindAllIndex(policy, -1)) != 1 {
 				return report, fmt.Errorf("Speed policy requirements call differs in %s", entry.Path)
 			}
-			identity, err := rspackImport(data, module, string(call[2]), string(call[3]))
+			identity, err := rspackImport(data, module, call.alias, call.export)
 			if err != nil {
 				return report, err
 			}
@@ -307,6 +311,87 @@ func scanRspackPolicies(entry Entry, data []byte, references map[rspackReference
 				report.add(entry, data, module.start+m[1]+guard[0], module.start+m[1]+guard[1], replacement)
 			}
 		}
+	}
+	return report, nil
+}
+
+var speedAuthHelper = regexp.MustCompile(`function (` + identifier + `)\((` + identifier + `)\)\{return"chatgpt"===(` + identifier + `)\|\|"personalAccessToken"===(` + identifier + `)\|\|"amazonBedrock"===(` + identifier + `)\}`)
+var speedAuthHelperPatched = regexp.MustCompile(`function (` + identifier + `)\((` + identifier + `)\)\{return"chatgpt"===(` + identifier + `)\|\|"personalAccessToken"===(` + identifier + `)\|\|"amazonBedrock"===(` + identifier + `)\|\|"apikey"===(` + identifier + `)\}`)
+
+// New hooks memoize the auth-method helper. Keep optional-account access in
+// the hook's derived value so requiresAuth changes cannot reuse a stale result.
+func scanSpeedHelperAccess(entry Entry, data []byte, start, end int) (ruleReport, error) {
+	var report ruleReport
+	region := data[start:end]
+	if !bytes.Contains(region, []byte("?.authMethod??null")) || !bytes.Contains(region, []byte("?.isLoading")) {
+		return report, nil
+	}
+	module := rspackScopeAt(data, start)
+	if module.id == "" {
+		return report, nil
+	}
+	scope := data[module.start:module.end]
+	original := speedAuthHelper.FindAllSubmatchIndex(scope, -1)
+	patched := speedAuthHelperPatched.FindAllSubmatchIndex(scope, -1)
+	if len(original)+len(patched) == 0 {
+		return report, nil
+	}
+	if len(original)+len(patched) != 1 {
+		return report, fmt.Errorf("Speed auth helper is ambiguous in %s", entry.Path)
+	}
+	var helper []int
+	if len(original) == 1 {
+		helper = original[0]
+	} else {
+		helper = patched[0]
+	}
+	value := func(group int) string { return string(scope[helper[group*2]:helper[group*2+1]]) }
+	for group := 3; group < len(helper)/2; group++ {
+		if value(group) != value(2) {
+			return report, fmt.Errorf("Speed auth helper arguments differ in %s", entry.Path)
+		}
+	}
+	bindings := regexp.MustCompile(`(`+identifier+`)=(`+identifier+`)\?\.authMethod(?:;|,)`).FindAllSubmatch(region, -1)
+	if len(bindings) != 1 {
+		return report, fmt.Errorf("Speed hook identity binding is ambiguous in %s", entry.Path)
+	}
+	auth, identity := string(bindings[0][1]), string(bindings[0][2])
+	calls := regexp.MustCompile(`(`+identifier+`)=`+regexp.QuoteMeta(value(1))+`\(`+regexp.QuoteMeta(auth)+`\)`).FindAllSubmatch(region, -1)
+	if len(calls) != 1 || !bytes.Contains(region, []byte("!!"+identity+"?.isLoading")) {
+		return report, fmt.Errorf("Speed hook helper binding differs in %s", entry.Path)
+	}
+	cached := string(calls[0][1])
+	tail := `,(` + identifier + `)=` + regexp.QuoteMeta(identity) + `\?\.authMethod\?\?null`
+	nativeAlias := regexp.MustCompile(`let (` + identifier + `)=` + regexp.QuoteMeta(cached) + tail)
+	completeAlias := regexp.MustCompile(`let (` + identifier + `)=\(` + regexp.QuoteMeta(cached) + `\|\|` + regexp.QuoteMeta(auth) + `==null&&` + regexp.QuoteMeta(identity) + `\?\.requiresAuth===!1\)` + tail)
+	aliases, complete := nativeAlias.FindAllSubmatchIndex(region, -1), completeAlias.FindAllSubmatchIndex(region, -1)
+	if len(aliases)+len(complete) != 1 {
+		return report, fmt.Errorf("Speed hook derived access is ambiguous in %s", entry.Path)
+	}
+	var alias []int
+	if len(aliases) == 1 {
+		alias = aliases[0]
+	} else {
+		alias = complete[0]
+	}
+	allowed := string(region[alias[2]:alias[3]])
+	gate := regexp.MustCompile(regexp.QuoteMeta(allowed) + `&&!` + identifier + `&&null!=` + identifier + `\?` + memberCallee + `\(`)
+	if !gate.Match(region) {
+		return report, fmt.Errorf("Speed hook does not consume its derived access in %s", entry.Path)
+	}
+	report.ui = 1
+	if len(patched) == 1 {
+		report.patched++
+	} else {
+		replacement := `function ` + value(1) + `(` + value(2) + `){return"chatgpt"===` + value(2) + `||"personalAccessToken"===` + value(2) + `||"amazonBedrock"===` + value(2) + `||"apikey"===` + value(2) + `}`
+		report.add(entry, data, module.start+helper[0], module.start+helper[1], replacement)
+	}
+	if len(complete) == 1 {
+		report.patched++
+	} else {
+		method := string(region[alias[4]:alias[5]])
+		replacement := `let ` + allowed + `=(` + cached + `||` + auth + `==null&&` + identity + `?.requiresAuth===!1),` + method + `=` + identity + `?.authMethod??null`
+		report.add(entry, data, start+alias[0], start+alias[1], replacement)
 	}
 	return report, nil
 }
