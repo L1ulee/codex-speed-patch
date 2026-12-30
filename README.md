@@ -1,6 +1,6 @@
 # Codex API Speed Mode 补丁
 
-[English](README_EN.md) · [下载 v0.1.10](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.10) · [更新日志](CHANGELOG.md) · [许可证](LICENSE.md)
+[English](README_EN.md) · [下载 v0.1.11](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.11) · [更新日志](CHANGELOG.md) · [许可证](LICENSE.md)
 
 这是一个版本感知的 Codex Desktop 补丁器，用于在 API/custom model provider 模式下显示 Codex 原生 Speed 速度选择器。
 
@@ -16,18 +16,18 @@
 
 ### 1. 下载
 
-从 [v0.1.10 Release](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.10) 选择对应平台与架构的文件：
+从 [v0.1.11 Release](https://github.com/L1ulee/codex-speed-patch/releases/tag/v0.1.11) 选择对应平台与架构的文件：
 
 | 平台 | 架构 | 下载 |
 | --- | --- | --- |
-| macOS | Apple Silicon · ARM64 | [codex-speed-patch-darwin-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-darwin-arm64) |
-| macOS | Intel · AMD64 | [codex-speed-patch-darwin-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-darwin-amd64) |
-| Windows | AMD64 | [codex-speed-patch-windows-amd64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-windows-amd64.exe) |
-| Windows | ARM64 | [codex-speed-patch-windows-arm64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-windows-arm64.exe) |
-| Linux | AMD64 | [codex-speed-patch-linux-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-linux-amd64) |
-| Linux | ARM64 | [codex-speed-patch-linux-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/codex-speed-patch-linux-arm64) |
+| macOS | Apple Silicon · ARM64 | [codex-speed-patch-darwin-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-darwin-arm64) |
+| macOS | Intel · AMD64 | [codex-speed-patch-darwin-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-darwin-amd64) |
+| Windows | AMD64 | [codex-speed-patch-windows-amd64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-windows-amd64.exe) |
+| Windows | ARM64 | [codex-speed-patch-windows-arm64.exe](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-windows-arm64.exe) |
+| Linux | AMD64 | [codex-speed-patch-linux-amd64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-linux-amd64) |
+| Linux | ARM64 | [codex-speed-patch-linux-arm64](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/codex-speed-patch-linux-arm64) |
 
-校验清单：[SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/SHA256SUMS.txt)。请使用同一 Release 的清单核对下载文件。
+校验清单：[SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/SHA256SUMS.txt)。请使用同一 Release 的清单核对下载文件。
 
 ### 2. 安装并检查状态
 
@@ -81,17 +81,19 @@ codex-speed-patch repair
 
 | 项目 | 当前值 |
 | --- | --- |
-| 补丁器版本 | `0.1.10` |
-| 补丁规则 | `speed-mode-api-v13` |
-| 最新验证 Codex Desktop | `26.1212.41730`（build `42668`） |
-| macOS 实测日期 | `2026-12-17` |
+| 补丁器版本 | `0.1.11` |
+| 补丁规则 | `speed-mode-api-v14` |
+| 最新验证 Codex Desktop | `26.1218.51550`（build `48034`） |
+| macOS 实测日期 | `2026-12-27` |
 
 <details>
 <summary>此前已测试的 Codex Desktop 版本</summary>
 
-`26.1209.41427`、`26.1204.51411`、`26.1111.71704`、`26.1111.21308`、`26.1106.51428`、`26.1103.60933`、`26.1027.51404`、`26.1021.31345`、`26.1013.40934`、`26.1007.30912`。
+`26.1212.41730`、`26.1209.41427`、`26.1204.51411`、`26.1111.71704`、`26.1111.21308`、`26.1106.51428`、`26.1103.60933`、`26.1027.51404`、`26.1021.31345`、`26.1013.40934`、`26.1007.30912`。
 
 </details>
+
+`26.1218.102019` 尚未完成本轮兼容性验证；已验证版本见上表。
 
 macOS Intel、Windows/Linux 发布产物仅完成交叉构建与格式检查。真实上游、自动派生子代理工具、Keychain、推送和实际官方更新安装仍待端到端验证。历史变更与验证记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -256,6 +258,7 @@ Codex 模型目录已经可以声明速度档位：
 - 旧版三处保存档位读取须对应 app-server host、early bootstrap 和 webview；新版双档案结构须同时匹配 host／webview 读取器、独立请求策略、Speed 与 Ultra 查询。provider 参数须与模型请求绑定一致。
 - app-server host 的保存档位读取器可位于固定入口或 `app-server-host-<数字>-<十六进制哈希>.js` 分块；仍要求唯一 host 读取器，并核对原函数契约。
 - 支持导入模块的直接成员调用与旧版 `(0, module.export)(...)` 调用，并核对策略、身份和配置请求的参数绑定。
+- 保存档位读取器保留原生 `"use owl …"` 指令。新版请求读取器的 `{serviceTier, models}` 返回结构、Standard 提前返回和显式档位语义保持原样；补丁按实际导入关系定位速度策略。
 - Speed 的独立登录方式辅助函数允许 API；无登录 provider 仍需明确的 `requiresAuth: false`，并在每次渲染时重算以避免缓存过期。Ultra 内联选择器沿用原生 provider 判断、用户偏好和模型能力过滤。
 - 新版按请求读取器导入的策略导出追踪身份依赖，处理全部分块副本；部署、退出后二次检查及回滚均核对两个档案。
 - 原生描述表被移除时，仅沿用用户已确认的 `gpt-6.1-sol`、`gpt-5.6-sol`、`gpt-6-astra` 的 Ultrafast 支持；其他模型遵循目录声明。
@@ -295,24 +298,24 @@ Launchd job spawn failed
 
 ```bash
 go vet ./...
-go build -o dist/v0.1.10/codex-speed-patch ./cmd/codex-speed-patch
+go build -o dist/v0.1.11/codex-speed-patch ./cmd/codex-speed-patch
 ```
 
 <details>
 <summary>六平台交叉构建</summary>
 
 ```bash
-GOOS=darwin GOARCH=arm64 go build -o dist/v0.1.10/codex-speed-patch-darwin-arm64 ./cmd/codex-speed-patch
-GOOS=darwin GOARCH=amd64 go build -o dist/v0.1.10/codex-speed-patch-darwin-amd64 ./cmd/codex-speed-patch
-GOOS=linux GOARCH=amd64 go build -o dist/v0.1.10/codex-speed-patch-linux-amd64 ./cmd/codex-speed-patch
-GOOS=linux GOARCH=arm64 go build -o dist/v0.1.10/codex-speed-patch-linux-arm64 ./cmd/codex-speed-patch
-GOOS=windows GOARCH=amd64 go build -o dist/v0.1.10/codex-speed-patch-windows-amd64.exe ./cmd/codex-speed-patch
-GOOS=windows GOARCH=arm64 go build -o dist/v0.1.10/codex-speed-patch-windows-arm64.exe ./cmd/codex-speed-patch
+GOOS=darwin GOARCH=arm64 go build -o dist/v0.1.11/codex-speed-patch-darwin-arm64 ./cmd/codex-speed-patch
+GOOS=darwin GOARCH=amd64 go build -o dist/v0.1.11/codex-speed-patch-darwin-amd64 ./cmd/codex-speed-patch
+GOOS=linux GOARCH=amd64 go build -o dist/v0.1.11/codex-speed-patch-linux-amd64 ./cmd/codex-speed-patch
+GOOS=linux GOARCH=arm64 go build -o dist/v0.1.11/codex-speed-patch-linux-arm64 ./cmd/codex-speed-patch
+GOOS=windows GOARCH=amd64 go build -o dist/v0.1.11/codex-speed-patch-windows-amd64.exe ./cmd/codex-speed-patch
+GOOS=windows GOARCH=arm64 go build -o dist/v0.1.11/codex-speed-patch-windows-arm64.exe ./cmd/codex-speed-patch
 ```
 
 </details>
 
-发布产物的校验值见同一 Release 的 [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.10/SHA256SUMS.txt)。[CHECKSUMS.txt](CHECKSUMS.txt) 仅记录 `v0.1.0` 的历史二进制校验值。
+发布产物的校验值见同一 Release 的 [SHA256SUMS.txt](https://github.com/L1ulee/codex-speed-patch/releases/download/v0.1.11/SHA256SUMS.txt)。[CHECKSUMS.txt](CHECKSUMS.txt) 仅记录 `v0.1.0` 的历史二进制校验值。
 
 ## 状态文件
 

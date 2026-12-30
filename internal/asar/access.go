@@ -229,12 +229,65 @@ func extractedSpeedPolicy(data, reader []byte, module rspackScope) (rspackRefere
 		m = extractedDirectPolicyHeader.FindSubmatch(reader)
 	}
 	if m == nil {
-		return rspackReference{}, false, nil
+		return extractedObjectSpeedPolicy(data, reader, module)
 	}
 	if !bytes.Equal(m[1], m[6]) || !bytes.Equal(m[2], m[7]) || !bytes.Contains(reader, []byte("service_tier")) {
 		return rspackReference{}, false, fmt.Errorf("extracted Speed policy arguments differ")
 	}
 	ref, err := rspackImport(data, module, string(m[4]), string(m[5]))
+	return ref, true, err
+}
+
+var objectSpeedReaderHeader = regexp.MustCompile(`^async function(?: ` + identifier + `)?\((` + identifier + `),(` + identifier + `),(` + identifier + `)=null,(` + identifier + `),(` + identifier + `)\)\{` + owlFunctionDirective + `try\{`)
+
+// The object reader also supplies models to callers. Follow its policy import
+// without changing Standard short-circuiting, explicit tiers or result shape.
+func extractedObjectSpeedPolicy(data, reader []byte, module rspackScope) (rspackReference, bool, error) {
+	header := objectSpeedReaderHeader.FindSubmatch(reader)
+	if header == nil {
+		return rspackReference{}, false, nil
+	}
+	fail := func(message string) (rspackReference, bool, error) {
+		return rspackReference{}, false, fmt.Errorf("object Speed reader %s", message)
+	}
+	scope, host, tier, provider := string(header[1]), string(header[2]), string(header[4]), string(header[5])
+	body := reader[len(header[0]):]
+	guard := regexp.MustCompile(`^if\(void 0===` + regexp.QuoteMeta(tier) + `&&"standard"===` + regexp.QuoteMeta(scope) + `\.get\((` + identifier + `)\.(` + identifier + `),` + regexp.QuoteMeta(host) + `\)\.type\)return\{serviceTier:null\};`).FindSubmatch(body)
+	if guard == nil {
+		return fail("Standard guard differs from its arguments")
+	}
+	if _, err := rspackImport(data, module, string(guard[1]), string(guard[2])); err != nil {
+		return rspackReference{}, false, err
+	}
+	calls := importedMemberCalls(body)
+	if len(calls) != 1 {
+		return fail("policy call is ambiguous")
+	}
+	call := calls[0]
+	prefix := string(guard[0]) + "let " + call.result + "=await " + call.callee() + "(" + scope + "," + host + ");if(null==" + call.result + ")return{serviceTier:null};"
+	if !bytes.HasPrefix(body, []byte(prefix)) {
+		return fail("policy arguments or unavailable-policy result differ")
+	}
+	listPattern := regexp.MustCompile(`let (` + identifier + `)=await async function\((` + identifier + `),(` + identifier + `),(` + identifier + `)\)\{try\{let\{data:(` + identifier + `)\}=await ` + memberCallee + `\((` + identifier + `),(` + identifier + `)\)\.sendRequest\("model/list",\{modelProvider:(` + identifier + `),includeHidden:!0,cursor:null,limit:100\},\{priority:"critical"\}\);return (` + identifier + `)`)
+	lists := listPattern.FindAllSubmatchIndex(body, -1)
+	if len(lists) != 1 {
+		return fail("model request is ambiguous")
+	}
+	list := lists[0]
+	value := func(group int) string { return string(body[list[group*2]:list[group*2+1]]) }
+	if value(2) != value(6) || value(3) != value(7) || value(4) != value(8) || value(5) != value(9) {
+		return fail("model request bindings differ")
+	}
+	open := list[0] + bytes.IndexByte(body[list[0]:list[1]], '{')
+	end, ok := javascriptBlockEnd(body, open, len(body), 0)
+	if !ok || !bytes.HasPrefix(body[end:], []byte("("+scope+","+host+","+provider+")")) {
+		return fail("model provider does not match its parameter")
+	}
+	result := regexp.MustCompile(`return\{serviceTier:` + memberCallee + `\(` + identifier + `,null,` + regexp.QuoteMeta(call.result) + `\),models:` + regexp.QuoteMeta(value(1)) + `\}`)
+	if len(result.FindAllIndex(body, -1)) != 1 || !bytes.Contains(body, []byte("service_tier")) {
+		return fail("result contract differs")
+	}
+	ref, err := rspackImport(data, module, call.alias, call.export)
 	return ref, true, err
 }
 

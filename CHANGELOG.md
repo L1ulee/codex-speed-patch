@@ -4,6 +4,49 @@
 
 按版本倒序记录变更与历史验证结果。 / Changes and historical validation results, newest first.
 
+## 0.1.11
+
+### 中文
+
+- 规则升级为 `speed-mode-api-v14`，适配 Codex Desktop `26.1218.51550`（build `48034`）的新保存档位函数和请求读取器。
+- 识别保存档位函数开头的原生 `"use owl ic1:…"` 指令，只调整原有认证守卫，保留指令内容及组织策略检查。
+- 识别返回 `{serviceTier, models}` 的新版速度读取器，核对 Standard 提前返回、策略导入、scope／host 参数、模型请求及 provider 绑定，沿实际依赖定位速度策略。
+- 保留原生 Standard、显式 `null`、显式档位覆盖和模型元数据返回语义；沿用已有速度权限、Ultra 过滤、签名保留及同版本备份／回滚流程。
+- CLI 升版为 `0.1.11`，更新中英文使用说明、下载链接和六平台构建示例。
+
+#### 验证记录（2026-12-27）
+
+在 Apple Silicon macOS、Codex Desktop `26.1218.51550`（build `48034`）上完成验证：
+
+- 新版真实资源回归先复现原生指令与对象读取器匹配失败，修复后通过；旧版兼容回归、全量本地 Go 测试及 `go vet` 通过。
+- 4 个实际变更的 JavaScript 资源通过语法检查；原生前端模块运行时验证对象结果及模型元数据、Standard／显式 `null` 提前返回、显式档位覆盖、provider 传递、速度映射、组织与认证限制、权限缓存和 Ultra 过滤。
+- 隔离副本正常启动并稳定运行；完整应用签名、更新签名链及官方 CLI／Service helper 身份检查通过。
+- 正式应用整包替换并重开，部署状态为 `deployed`，补丁状态为 `patched`；捕获的独立运行时进程保持原启动标识。
+
+发布准备时应用已进一步更新到 `26.1218.102019`，该版本尚未完成本轮兼容性验证。macOS Intel、Windows/Linux 仅完成交叉构建与格式检查。真实上游、自动派生子代理工具、Keychain、推送和实际官方更新安装仍待端到端验证。推理 `ultra` 与速度 `ultrafast` 独立，内置 CLI 的原生 Ultra→`xhigh` 执行语义保持原样。
+
+<details>
+<summary>English</summary>
+
+- Upgrades the rule to `speed-mode-api-v14` for the new saved tier function and request reader in Codex Desktop `26.1218.51550` (build `48034`).
+- Recognizes the native `"use owl ic1:…"` directive at the start of saved tier readers, changing only the existing authentication guard while preserving directive text and organization policy checks.
+- Recognizes the newer `{serviceTier, models}` reader, checking the Standard short-circuit, policy import, scope/host arguments, model request, and provider binding before following its actual policy dependency.
+- Retains native Standard, explicit `null`, explicit tier override, and model metadata semantics, together with existing Speed/Ultra access, official runtime signatures, and same-version backup/rollback behavior.
+- Bumps the CLI to `0.1.11` and updates both guides, download links, and six-platform build examples.
+
+#### Validation (2026-12-27)
+
+Validated on Apple Silicon macOS with Codex Desktop `26.1218.51550` (build `48034`):
+
+- Native fixtures reproduced the directive and object-reader matching failures before the fix and passed afterward. Older compatibility regressions, the full local Go test suite, and `go vet` passed.
+- All 4 changed JavaScript assets passed syntax checks. Runtime checks against actual frontend modules verified object results and model metadata, Standard/explicit-null early exits, explicit tier overrides, provider forwarding, tier mapping, organization/auth restrictions, permission caching, and Ultra filtering.
+- The isolated app launched and remained running. Full bundle, update signer-chain, and official CLI/Service helper identity checks passed.
+- Production bundle replacement and relaunch completed with states `deployed` and `patched`. Captured independent runtime processes retained their original start identities.
+
+The installed app had further updated to `26.1218.102019` during release preparation; that version has not been validated in this release. macOS Intel and Windows/Linux binaries were cross-compiled and checked for format only. Real upstream requests, autonomous subagent tools, Keychain, push notifications, and actual official update installation still require end-to-end verification. Reasoning `ultra` and speed `ultrafast` remain separate; the bundled CLI's native Ultra-to-`xhigh` behavior is retained.
+
+</details>
+
 ## 0.1.10
 
 ### 中文

@@ -8,9 +8,10 @@ import (
 )
 
 const identifier = `[A-Za-z_$][A-Za-z0-9_$]*`
+const owlFunctionDirective = `(?:"use owl ic1:[0-9s]+";)?`
 
 var (
-	savedGuard             = regexp.MustCompile(`\{try\{if\((!await (` + identifier + `)\(\)|!1)`)
+	savedGuard             = regexp.MustCompile(`\{` + owlFunctionDirective + `try\{if\((!await (` + identifier + `)\(\)|!1)`)
 	savedDefinition        = regexp.MustCompile(`^async function(?: ` + identifier + `)?\(` + identifier + `,` + identifier + `,` + identifier + `,(` + identifier + `)(?:,(` + identifier + `))?\)`)
 	authDenied             = regexp.MustCompile(`(` + identifier + ")!==`chatgpt`&&(" + identifier + ")!==`personalAccessToken`")
 	authDeniedPatched      = regexp.MustCompile(`!/\^\(chatgpt\|personalAccessToken\|apikey\)\$/\.test\((` + identifier + `)\)`)
